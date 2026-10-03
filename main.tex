@@ -1,0 +1,94 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.0cm]{geometry} % Required for inserting images
+\usepackage{tabularx}
+
+\title{MetricVision-Timeline}
+\author{Soumo Roy, Mohammed Azif, Tashmoy Ghosh}
+\date{3rd October 2026}
+
+\begin{document}
+
+\maketitle
+
+\section{Abstract}
+TBD Azif
+
+\section{Motivation and Problem Statement}
+TBD Azif
+
+\section{Related Work}
+TBD Azif
+
+\section{Proposed Methodology}
+A nice flowchart from draw.io should be put here, with a description covering a page. Not sure but improve flow network or have like a depth prediction prior. Have subsections, include math equations for each and finally  contributions/novelty from our side.
+
+\section{Datasets}
+EuRoC MAV, kitti odometry dataset and custom data which be collected on the husky setup, a few pics to be added here with description on these datasets
+
+KITTI Odometry will be the primary benchmark because it provides rectified stereo and metric ground-truth trajectories. Sequences 00–10, for which ground truth is available, will be split before final experiments into development (00, 02, 05), validation (06, 07), and held-out test (01, 03, 04, 08, 09, 10). EuRoC MAV provides a complementary indoor/aerial domain with synchronized stereo, aggressive motion, exposure changes, and accurate ground truth. The primary method will deliberately ignore the IMU; the strongest transfer experiment will train/calibrate MSC on KITTI and evaluate it on EuRoC without retraining. Finally, a lab stereo camera mounted on a mobile platform will be used for a hardware demonstration containing textured motion, low-texture corridors, illumination transitions, rapid turns/motion blur, and dynamic pedestrians. Quantitative hardware error will be reported if a suitable reference trajectory is available; otherwise hardware will be used for runtime, trigger-location, and qualitative failure analysis rather than overstated accuracy claims. The primary baselines are: (B0) one initial stereo anchor followed by monocular tracking only; (B1) always-stereo processing; (B2) fixed-period stereo refresh at matched duty cycles; (B3) feature-count trigger; (B4) inlier-ratio trigger; (B5) geometry-only MSC; (B6) front-end-only MSC; and (B7) the full MSC trigger. An offline ground-truth oracle will be used only as an upper-bound reference. Periodic policies will be tested around Ds ∈ {0.05,0.10,0.20,0.50,1.0} where feasible. 
+
+\section{Evaluation Plan}
+evals will be done on the datasets above with the metrics (RTE, FTE in m and FPS).
+
+Trajectory evaluation will report metric ATE using rigid SE(3) alignment without a similarity-scale fit, relative pose error, KITTI translational/rotational drift, local scale error, tracking failures, and runtime. Front-end analysis will additionally report matches per frame, RANSAC inlier ratio, landmark survival. MSC will be evaluated as a predictor using AUROC, AUPRC, calibration error, and trigger lead time. The core result is ATE (and scale error) versus Ds for adaptive and periodic policies. Ablations will remove tracking-quality, map-survival, matcher-confidence, geometry-conditioning, and anchor-age groups from MSC. Stress tests will introduce or select motion blur, low light, low texture, and rapid rotation, and will measure whether difficult segments correctly increase pfail and the stereo-refresh rate.
+
+\section{Timeline}
+
+\begin{table}[htbp]
+\centering
+\caption{Execution plan (Place holder for now)}
+\label{tab:execution-plan}
+\small
+\begin{tabularx}{\textwidth}{p{2.0cm} X p{2.8cm}}
+\hline
+\textbf{Period} & \textbf{Deliverable} & \textbf{Primary role} \\
+\hline
+
+Sep. 29--Oct. 4 &
+Freeze scope and literature; prepare KITTI/EuRoC loaders; implement evaluation scripts and initial ORB stereo/PnP prototype; submit timeline document.
+& All \\
+
+Oct. 5--12 &
+Stable stereo anchors, metric 3-D map, monocular PnP tracking, five-keyframe local BA; always-stereo and initial-anchor-only baselines.
+& Backend lead \\
+
+Oct. 13--19 &
+Periodic-refresh baseline; integrate SuperPoint+LightGlue and SIFT; begin metric-persistence logging.
+& Front-end + backend \\
+
+Oct. 20--26 &
+End-to-end baseline on KITTI/EuRoC; integrate ALIKED/XFeat as time permits; produce mid-submission quantitative results.
+& All \\
+
+Oct. 27--Nov. 3 &
+Generate future-failure labels; implement and calibrate MSC; compare simple triggers, geometry-only, and full model.
+& MSC/evaluation lead \\
+
+Nov. 4--10 &
+Full KITTI Pareto experiments, MSC ablations, feature-dependent metric-persistence study, stress tests.
+& All \\
+
+Nov. 11--16 &
+Zero-shot EuRoC transfer; record and process hardware sequences; profile runtime and stereo duty cycle.
+& Hardware/eval lead \\
+
+Nov. 17--23 &
+Repeat critical runs, failure analysis, final figures/tables, code cleanup, final report and viva material.
+& All \\
+
+\hline
+\end{tabularx}
+\end{table}
+
+
+\section{References}
+export as a bib files for easier call
+1. euroc mav
+2. kitti dataset
+3. Droid SLAM paper (baseline)
+4. RAFT paper
+5. Stereo RAFT
+6. ORB-SLAM3
+7. DPVO
+
+\end{document}
