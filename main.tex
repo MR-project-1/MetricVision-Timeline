@@ -1,6 +1,29 @@
 \documentclass[11pt, a4paper]{article}
 \usepackage[a4paper, margin=2.0cm]{geometry} % Required for inserting images
-\usepackage{tabularx}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,shapes.geometric,arrows.meta,calc,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\T}{\mathbf{T}}
+\newcommand{\R}{\mathbf{R}}
+\newcommand{\K}{\mathbf{K}}
+\newcommand{\X}{\mathbf{X}}
+\newcommand{\Pt}{\mathbf{P}}
+\newcommand{\uu}{\mathbf{u}}
+\newcommand{\rr}{\mathbf{r}}
+\newcommand{\J}{\mathbf{J}}
+\newcommand{\W}{\mathbf{W}}
+\newcommand{\I}{\mathbf{I}}
+\newcommand{\Sig}{\boldsymbol{\Sigma}}
+\newcommand{\dxi}{\delta\boldsymbol{\xi}}
+\newcommand{\trans}{\operatorname{trans}}
+\setlist{nosep,leftmargin=*}
+
+\usepackage{svg}
+\usepackage[table]{xcolor}   % needed for \rowcolor; add [table] to xcolor in your main file
 
 \title{MetricVision-Timeline}
 \author{Soumo Roy, Mohammed Azif, Tashmoy Ghosh}
@@ -11,84 +34,319 @@
 \maketitle
 
 \section{Abstract}
-TBD Azif
+In this project, we implement a stereo Visual Odometry (VO) pipeline from scratch to track a robot’s motion using two cameras. We first calibrate the cameras to get the lens parameters and the baseline transform between them. When running the visual odometry, instead of letting each camera calculate its own path or updating frames loosely, we add  a strict rigid-rig constraint: the relative position and orientation between the left and right cameras must stay exactly constant over time. By locking both cameras to move as a single rigid body, the system stops tracking errors from causing inter-camera drift and produces a stable, scale-consistent trajectory.
 
 \section{Motivation and Problem Statement}
-TBD Azif
+While single-camera systems suffer from scale drift because a monocular view cannot determine absolute distance without metric priors, a calibrated stereo setup solves this immediately by using its fixed baseline to triangulate true physical depth in meters from the very first frame. However, sequentially estimating a robot's 6 DOF ego-motion from two uncoupled camera streams introduces numerical noise, sensor flicker, and tracking mismatches that cause the left and right estimated paths to diverge and distort the trajectory. To overcome this, our problem formulation introduces a rigid rig constraint. This ensures the mathematical estimation directly mirrors the physical platform, locking the two bolted cameras to move strictly as a single, unified rigid body and producing a stable, drift-free trajectory.
 
 \section{Related Work}
-TBD Azif
+Existing visual state estimation primarily builds on calibrated stereo frameworks like Libviso2 and ORB-SLAM, which use known intrinsic matrices and fixed baseline geometry to compute depth disparities and estimate ego-motion using Perspective-n-Point (PnP) or local bundle adjustment. In parallel, multi-camera pose estimation and sensor-fusion literature models camera clusters mounted to a common robotic platform using rigid-body kinematic constraints. Rather than tracking each optical sensor independently, these methods couple the multi-view visual observations to a single shared coordinate frame, demonstrating that enforcing static spatial relationships significantly reduces trajectory drift and improves numerical stability across sequential frames.
 
-\section{Proposed Methodology}
-A nice flowchart from draw.io should be put here, with a description covering a page. Not sure but improve flow network or have like a depth prediction prior. Have subsections, include math equations for each and finally  contributions/novelty from our side.
+\section{Proposed Methodology} 
+
+We estimate the camera rig 3D movement for each pair of camera images using a single optimisation constraint.
+ 
+% \begin{figure}[h!]
+% \centering
+% \begin{tikzpicture}[
+%   font=\small,
+%   box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=2.5pt, fill=white, text width=3.0cm, execute at begin node=\hyphenpenalty=10000},
+%   core/.style={box, very thick, draw=blue!70!black, fill=blue!8},
+%   offl/.style={box, dashed, fill=gray!12},
+%   dec/.style={draw, diamond, aspect=2.4, align=center, inner sep=0.5pt, fill=white},
+%   grp/.style={draw, rounded corners=4pt, fill=gray!4, inner xsep=12pt},
+%   grplabel/.style={font=\footnotesize\bfseries, anchor=south west, inner sep=2pt},
+%   arr/.style={-{Stealth[length=2mm]}},
+%   darr/.style={arr, dashed}
+% ]
+% % ---------------- input / preprocessing ----------------
+% \node[offl, text width=3.2cm] (cal) at (0,1.75) {\textbf{Stereo calibration}\\ offline, once\\ $\K_{L,R},\,\mathbf{d}_{L,R},\,\T_{RL}$};
+% \node[box,  text width=3.0cm] (rect) at (0,0) {\textbf{Rectification}};
+% \node[box,  text width=3.0cm] (img) at (0,-1.75) {\textbf{Stereo images}\\ $I_L,\,I_R$ at $k{+}1$};
+ 
+% % ---------------- front-end ----------------
+% \node[box, text width=3.4cm] (sm)  at (4.45,0)    {\textbf{Stereo matching}\\ (FAST + ORB)};
+% \node[box, text width=3.4cm] (tri) at (4.45,-1.7) {\textbf{Triangulation}\\ $\Pt,\ \Sig_P$};
+% \node[box, text width=3.4cm] (trk) at (4.45,-3.4) {\textbf{Temporal tracking}\\ KLT +\\ circular L/R check};
+% \node[box, text width=3.4cm] (pnp) at (4.45,-5.1) {\textbf{Pose estimation}\\ (P3P + RANSAC)};
+ 
+% % ---------------- back-end ----------------
+% \node[core, text width=3.4cm] (lm)  at (9.45,0)    {\textbf{LM optimization}\\ + rigid-rig constraint};
+% \node[dec] (kf) at (9.45,-1.75) {Keyframe?};
+% \node[box, text width=3.4cm] (ba)  at (9.45,-3.45) {\textbf{Windowed bundle}\\ \textbf{adjustment}};
+% \node[box, text width=2.2cm] (map) at (12.95,-3.45) {\textbf{Local map}\\ keyframes +\\ landmarks};
+% \node[box, text width=3.4cm] (pi)  at (9.45,-5.1)  {\textbf{Pose integration}\\ {\footnotesize\mbox{$\T_{W,k+1}=\T_{W,k}\T_{k+1,k}^{-1}$}}};
+ 
+% % ---------------- group boxes (drawn behind) ----------------
+% \begin{scope}[on background layer]
+%   \node[grp, fit=(sm)(pnp), yshift=2mm, inner ysep=9mm] (fe) {};
+%   \node[grp, fit=(lm)(pi)(map), yshift=2mm, inner ysep=9mm] (be) {};
+% \end{scope}
+% \node[grplabel] at ($(fe.north west)+(0.05,-0.6)$) {Front-end};
+% \node[grplabel] at ($(be.north west)+(0.05,-0.6)$) {Back-end};
+ 
+% \node[font=\small\bfseries] (traj) at (9.45,-7.0) {Trajectory};
+ 
+% % ---------------- arrows ----------------
+% \draw[arr] (img) -- (rect);
+% \draw[darr] (cal) -- (rect);
+% \draw[arr] (rect) -- (sm);
+% \draw[arr] (sm) -- (tri);
+% \draw[arr] (tri) -- (trk);
+% \draw[arr] (trk) -- (pnp);
+% \draw[arr] (pnp.east) -- (6.95,-5.1) |- (lm.west);
+% \draw[arr] (lm) -- (kf);
+% \draw[arr] (kf) -- node[right, font=\footnotesize]{yes} (ba);
+% \draw[arr] (kf.west) -- node[above, font=\footnotesize]{no} (7.4,-1.75) |- (pi.west);
+% \draw[{Stealth[length=2mm]}-{Stealth[length=2mm]}] (ba) -- (map);
+% \draw[arr] (ba) -- (pi);
+% \draw[arr] (pi) -- (traj);
+% \draw[darr] (cal.north) -- ++(0,0.55) -| node[pos=0.25, above, font=\footnotesize]{$\K,\ \T_{RL}$ held fixed} (lm.north);
+% \end{tikzpicture}
+% \caption{Proposed stereo VO pipeline. The front-end turns each rectified stereo pair into
+% 3D--2D correspondences and an initial pose; the back-end refines that pose under the
+% rigid-rig constraint and maintains a sliding window of keyframes. Dashed arrows carry
+% calibration computed once offline.}
+% \label{fig:pipeline}
+% \end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    % Do not include the .svg extension in the filename
+    \includesvg[width=0.7\textwidth]{Flowchart.drawio} 
+    \caption{Flowchart of stereo visual odometry with rigid rig constraint}
+    \label{fig:flowchart}
+\end{figure}
+
+\subsection{Stereo calibration}
+Each camera is modelled as a pinhole with radial tangential distortion. A point
+$\X_c=(X,Y,Z)^\top$ in camera $c$ projects to pixel $\uu=\pi(\K_c,\X_c)$:
+\begin{equation}
+\uu=\pi(\K_c,\X_c)=\begin{bmatrix} f_x X/Z + c_x \\ f_y Y/Z + c_y\end{bmatrix},\qquad
+\K_c=\begin{bmatrix} f_x & 0 & c_x\\ 0 & f_y & c_y\\ 0&0&1\end{bmatrix}.
+\end{equation}
+From $M$ checkerboard views we estimate the intrinsics $\K_L,\K_R$, distortions
+$\mathbf{d}_L,\mathbf{d}_R$ and the extrinsic $\T_{RL}=(\R_{RL},\mathbf{t}_{RL})$, which maps
+points from the left to the right camera frame. Zhang's method~\cite{zhang2000} gives the
+initial values; Levenberg Marquardt (LM) then minimizes the joint reprojection error:
+\begin{equation}
+\begin{split}
+\min_{\K_c,\,\mathbf{d}_c,\,\{\T_{L,m}\},\,\T_{RL}}\ \sum_{m=1}^{M}\sum_{j}\;
+&\big\|\uu^{L}_{mj}-\pi(\K_L,\mathbf{d}_L,\T_{L,m}\Pt_j)\big\|^2 \\
++\;&\big\|\uu^{R}_{mj}-\pi(\K_R,\mathbf{d}_R,\T_{RL}\T_{L,m}\Pt_j)\big\|^2 .
+\end{split}
+\end{equation}
+The baseline is $b=\|\mathbf{t}_{RL}\|$. $\T_{RL}$ is frozen after calibration and never
+re-estimated online; this frozen transform is the rigid-rig constraint used in
+Section~\ref{sec:rigid}. We target an RMS reprojection error below 0.5\,px.
+ 
+\subsection{Rectification, stereo matching and triangulation}
+Both images are rectified so that epipolar lines become image rows. FAST corners with ORB
+descriptors, bucketed on a grid for even coverage, are detected in the left image and matched
+along the same row in the right image. Matches are kept only if they pass a ratio test, a
+left right consistency check and disparity bounds. For disparity $d=u_L-u_R$, the landmark
+in the left frame and its depth uncertainty are
+\begin{equation}
+Z=\frac{f\,b}{d},\qquad X=\frac{(u_L-c_x)\,Z}{f},\qquad Y=\frac{(v_L-c_y)\,Z}{f},\qquad
+\sigma_Z\approx\frac{Z^2}{f\,b}\,\sigma_d .
+\end{equation}
+Depth uncertainty grows with $Z^2$, so far points are down-weighted in
+Section~\ref{sec:rigid} and points beyond about 40 baselines are discarded.
+ 
+\subsection{Temporal association and initial pose}
+Features are tracked from frame $k$ to $k{+}1$ with Kanade Lucas Tomasi (KLT) feature tracker. A circular check
+(left $k\!\rightarrow$ left $k{+}1\!\rightarrow$ right $k{+}1\!\rightarrow$ right
+$k\!\rightarrow$ left $k$) removes inconsistent tracks, yielding 3D--2D correspondences
+$\{\Pt_k^i,\uu_{L,k+1}^i,\uu_{R,k+1}^i\}$. An initial relative pose $\T_{k+1,k}$ is obtained
+from P3P~\cite{kneip2011} inside RANSAC on the left image, which also gives the inlier set
+$\mathcal{I}$.
+ 
+\subsection{Rigid-rig constrained motion estimation}\label{sec:rigid}
+The two cameras are kept together facing inwards, so their motions are not independent. For every frame,
+the right camera motion is fully determined by the left one:
+\begin{equation}
+\T^{R}_{k+1,k}=\T_{RL}\,\T^{L}_{k+1,k}\,\T_{RL}^{-1}\qquad\forall k .
+\end{equation}
+Estimating each camera separately uses 12 DoF per frame, 6 of which are redundant and absorb
+noise as inter-camera drift. We instead solve for one body pose $\T\in SE(3)$ (body frame =
+left camera) and project every landmark into both images through the fixed extrinsic:
+\begin{equation}
+\rr^i_L(\T)=\uu^i_{L,k+1}-\pi(\K_L,\T\Pt^i_k),\qquad
+\rr^i_R(\T)=\uu^i_{R,k+1}-\pi(\K_R,\T_{RL}\T\Pt^i_k),
+\end{equation}
+\begin{equation}
+\T^\ast_{k+1,k}=\arg\min_{\T\in SE(3)}\sum_{i\in\mathcal{I}}
+\rho_H\!\big(\rr^{i\top}_L\Sig_i^{-1}\rr^i_L\big)+\rho_H\!\big(\rr^{i\top}_R\Sig_i^{-1}\rr^i_R\big),
+\qquad
+\Sig_i=\sigma_u^2\I_2+\J_{\pi,i}\Sig_{P,i}\J_{\pi,i}^{\top}.
+\label{eq:rigid}
+\end{equation}
+Here $\rho_H$ is the Huber kernel and $\Sig_{P,i}$ is the triangulation covariance from the
+previous step. We optimize on the manifold with LM, using a left perturbation
+$\dxi=[\delta\boldsymbol{\rho};\delta\boldsymbol{\phi}]\in\mathbb{R}^6$:
+\begin{equation}
+\big(\J^\top\W\J+\mu\,\mathrm{diag}(\J^\top\W\J)\big)\,\dxi=-\J^\top\W\rr,\qquad
+\T\leftarrow\exp(\dxi^\wedge)\,\T .
+\end{equation}
+With $\X=\T\Pt$ in the left frame and $\X'=\R_{RL}\X+\mathbf{t}_{RL}$ in the right frame,
+the analytic Jacobians are
+\begin{gather}
+\frac{\partial\rr_L}{\partial\dxi}=-\frac{\partial\pi}{\partial\X}
+\begin{bmatrix}\I_3 & -\X^\wedge\end{bmatrix},\qquad
+\frac{\partial\rr_R}{\partial\dxi}=-\frac{\partial\pi}{\partial\X'}\,\R_{RL}
+\begin{bmatrix}\I_3 & -\X^\wedge\end{bmatrix},\\
+\frac{\partial\pi}{\partial\X}=\begin{bmatrix} f_x/Z & 0 & -f_xX/Z^2\\ 0 & f_y/Z & -f_yY/Z^2\end{bmatrix}.
+\end{gather}
+Each stereo track therefore contributes four equations to a six-unknown system instead of
+two, which improves conditioning, especially for translation along the optical axis. After
+convergence, residuals above the 95\% $\chi^2$ threshold (5.99 for 2 DoF) are removed and one
+more LM pass is run.
+ 
+\subsection{Windowed refinement and trajectory integration}
+A new keyframe is created when the inlier count drops below a threshold or the motion since
+the last keyframe exceeds a rotation or translation limit. A sliding-window bundle adjustment
+over the last $N$ keyframes refines poses and landmarks jointly, still with one pose per rig
+($\T_{LL}=\I$, oldest keyframe fixed for gauge):
+\begin{equation}
+\min_{\{\T_{W,k}\},\{\Pt_j\}}\ \sum_{k\in\mathcal{W}}\sum_{j\in\mathcal{V}_k}\sum_{c\in\{L,R\}}
+\rho_H\!\Big(\big\|\uu^c_{kj}-\pi\big(\K_c,\T_{cL}\T_{W,k}^{-1}\Pt_j\big)\big\|^2_{\Sig}\Big).
+\end{equation}
+The global pose is integrated as $\T_{W,k+1}=\T_{W,k}\,\T_{k+1,k}^{-1}$. The system has no
+loop closure, so all reported drift is pure odometry drift.
+ 
+\subsection{Contributions and novelty}
+% Stereo VO that uses both images is established (Libviso2~\cite{geiger2011}, ORB-SLAM~\cite{campos2021});
+% our novelty lies in making the rigid-rig coupling explicit, weighting it by stereo uncertainty,
+% and measuring exactly how much drift it removes.
+Standard Visual odometry methods like (Libviso2~\cite{geiger2011}, ORB-SLAM~\cite{campos2021}) process data from multiple cameras our approach has 5 contributions
+
+\begin{enumerate}
+  \item \textbf{From scratch, end to end pipeline.} Every stage, from checkerboard calibration to trajectory generation, will be implemented for deeper understanding.
+  \item \textbf{Rigid rig constraint formulation.} One $SE(3)$ pose per stereo frame with the calibrated extrinsic held fixed. Inter-camera drift is zero by construction, and the unknowns per frame fall from 12 to 6, with analytic Jacobians for both cameras.
+  \item \textbf{Uncertainty weighted stereo residuals.} Each residual is weighted by covariance propagated from disparity noise, so far, low parallax points cannot dominate the pose estimate.
+  \item \textbf{Controlled ablation of the constraint.} The same frontend is paired with three backends (independent per-camera estimation, loose averaging of the two estimates, and our rigid coupling constraint), isolating the drift attributable to the constraint alone.
+  \item \textbf{Mobile robot stereo sequences and hardware implementation} A calibrated small stereo dataset collected on a Husky mobile robot, released with the code, extends evaluation close to EuRoC ~\cite{burri2016} and KITTI ~\cite{geiger2012}.
+\end{enumerate}
 
 \section{Datasets}
-EuRoC MAV, kitti odometry dataset and custom data which be collected on the husky setup, a few pics to be added here with description on these datasets
+We evaluate on two public benchmarks with very different baselines and motion (a 0.11\,m rig
+on a micro aerial vehicle and a 0.54\,m rig on a car) plus our own mobile robot data, so the constraint is tested across scales of motion and depth (Table~\ref{tab:datasets}).
+ 
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{1.6cm}>{\raggedright}p{1.9cm}>{\raggedright}X
+  >{\raggedright}p{0.9cm}>{\raggedright}p{1.1cm}>{\raggedright}X>{\raggedright\arraybackslash}p{2.2cm}@{}}
+\toprule
+Dataset & Platform & Stereo camera & Rate & Baseline & Ground truth & Sequences used\\
+\midrule
+EuRoC MAV & AscTec Firefly hexacopter & VI-Sensor, $2\times$ global-shutter $752{\times}480$ grayscale
+ & 20\,Hz & $\approx$0.11\,m & Leica MS50 laser tracker (MH, position only); Vicon (V1/V2, 6-DoF)
+ & MH\_01--05, V1\_01--03, V2\_01--03 (11)\\
+KITTI Odometry & VW Passat station wagon & $2\times$ Point Grey Flea2 grayscale, $\approx1241{\times}376$ rectified
+ & 10\,Hz & $\approx$0.54\,m & OXTS RT3003 GPS/INS & 00--10 (public GT, $\approx$22\,km)\\
+Husky (ours) & Clearpath Husky UGV & Intel Realsense D455 & 30hz & none
+ & none & 5 sequences, planned\\
+\bottomrule
+\end{tabularx}
+\caption{Datasets used for evaluation.}
+\label{tab:datasets}
+\end{table}
+ 
+\paragraph{EuRoC MAV~\cite{burri2016}} contains 11 indoor sequences in an industrial machine hall and a Vicon room, graded easy, medium and difficult. The difficult sequences add fast rotation, motion blur and strong illumination changes, which stress feature tracking. Machine hall ground truth is position only, so rotation error is reported on the Vicon sequences only.
+ 
+\paragraph{KITTI Odometry~\cite{geiger2012}} records driving in urban, residential and highway scenes
+around Karlsruhe. Sequences 00--10 have public ground truth and are used for all quantitative
+results; sequences 11--21 can optionally be submitted to the online leaderboard. Long, fast,
+largely planar trajectories make KITTI the main test of accumulated drift.
+ 
+\paragraph{Husky (custom)}will be recorded on a Clearpath Husky with a hardware synchronised and calibrated stereo camera (Intel RealSense D455) mounted rigidly at the front. Intrinsics and extrinsic are calibrated with the procedure of
+Section~4.2 before each session and logged with the data in ROS bags. Planned sequences cover an indoor lab, a low-texture corridor, paved outdoor paths, at slow and fast driving speeds and under changing light. Each sequence starts and ends at the same marked pose, so end point error is available even where external ground truth is not.
 
-KITTI Odometry will be the primary benchmark because it provides rectified stereo and metric ground-truth trajectories. Sequences 00–10, for which ground truth is available, will be split before final experiments into development (00, 02, 05), validation (06, 07), and held-out test (01, 03, 04, 08, 09, 10). EuRoC MAV provides a complementary indoor/aerial domain with synchronized stereo, aggressive motion, exposure changes, and accurate ground truth. The primary method will deliberately ignore the IMU; the strongest transfer experiment will train/calibrate MSC on KITTI and evaluate it on EuRoC without retraining. Finally, a lab stereo camera mounted on a mobile platform will be used for a hardware demonstration containing textured motion, low-texture corridors, illumination transitions, rapid turns/motion blur, and dynamic pedestrians. Quantitative hardware error will be reported if a suitable reference trajectory is available; otherwise hardware will be used for runtime, trigger-location, and qualitative failure analysis rather than overstated accuracy claims. The primary baselines are: (B0) one initial stereo anchor followed by monocular tracking only; (B1) always-stereo processing; (B2) fixed-period stereo refresh at matched duty cycles; (B3) feature-count trigger; (B4) inlier-ratio trigger; (B5) geometry-only MSC; (B6) front-end-only MSC; and (B7) the full MSC trigger. An offline ground-truth oracle will be used only as an upper-bound reference. Periodic policies will be tested around Ds ∈ {0.05,0.10,0.20,0.50,1.0} where feasible. 
-
-\section{Evaluation Plan}
-evals will be done on the datasets above with the metrics (RTE, FTE in m and FPS).
-
-Trajectory evaluation will report metric ATE using rigid SE(3) alignment without a similarity-scale fit, relative pose error, KITTI translational/rotational drift, local scale error, tracking failures, and runtime. Front-end analysis will additionally report matches per frame, RANSAC inlier ratio, landmark survival. MSC will be evaluated as a predictor using AUROC, AUPRC, calibration error, and trigger lead time. The core result is ATE (and scale error) versus Ds for adaptive and periodic policies. Ablations will remove tracking-quality, map-survival, matcher-confidence, geometry-conditioning, and anchor-age groups from MSC. Stress tests will introduce or select motion blur, low light, low texture, and rapid rotation, and will measure whether difficult segments correctly increase pfail and the stereo-refresh rate.
+\section{Evaluation}
+Every method is scored on all three datasets with the same accuracy metrics and one speed
+metric, so the effect of the rigid rig constraint can be read directly from the ablation rows.
+ 
+Estimated trajectories are aligned to ground truth with a 6-DoF $SE(3)$ Umeyama
+alignment~\cite{umeyama1991} and no scale correction, because stereo is metric and scale error
+must stay visible. With ground-truth poses $\mathbf{Q}_k$, estimates $\mathbf{P}_k$, alignment
+transform $\mathbf{S}$ and translation part $\trans(\cdot)$~\cite{sturm2012}:
+\begin{equation}
+\mathrm{ATE}_{\mathrm{RMSE}}=\sqrt{\frac{1}{N}\sum_{k=1}^{N}\big\|\trans\!\big(\mathbf{Q}_k^{-1}\mathbf{S}\,\mathbf{P}_k\big)\big\|^2},
+\qquad
+\mathbf{E}^{\Delta}_k=\big(\mathbf{Q}_k^{-1}\mathbf{Q}_{k+\Delta}\big)^{-1}\big(\mathbf{P}_k^{-1}\mathbf{P}_{k+\Delta}\big),
+\end{equation}
+\begin{equation}
+\mathrm{RTE}=\sqrt{\frac{1}{M}\sum_{k=1}^{M}\big\|\trans(\mathbf{E}^{\Delta}_k)\big\|^2},\qquad
+\mathrm{FTE}=\big\|\mathbf{p}^{\mathrm{est}}_N-\mathbf{p}^{\mathrm{gt}}_N\big\|,\qquad
+\mathrm{FTE}_{\%}=100\cdot\frac{\mathrm{FTE}}{\sum_k\big\|\mathbf{p}^{\mathrm{gt}}_{k+1}-\mathbf{p}^{\mathrm{gt}}_k\big\|}.
+\end{equation}
+\begin{itemize}
+  \item \textbf{ATE (m)} measures global trajectory consistency.
+  \item \textbf{RTE (m)} measures local drift: over $\Delta=1$\,s on EuRoC and Husky, plus the
+  KITTI-standard $t_{\mathrm{rel}}$ (\%) and $r_{\mathrm{rel}}$ (deg/100\,m) averaged over
+  100--800\,m segments. Rotational RPE (deg) is reported alongside it.
+  \item \textbf{FTE (m and \% of path length)} is the end-point error; on closed-loop Husky
+  sequences it equals the distance between the final estimate and the start pose.
+  \item \textbf{FPS and per-stage latency (ms)} are measured on a laptop GPU and on the Husky's onboard computer.
+  \item \textbf{Tracking success (\%)} is the fraction of frames with a valid pose, which exposes
+  failures that averaged errors hide.
+\end{itemize}
 
 \section{Timeline}
-
-\begin{table}[htbp]
+\begin{table}[h!]
 \centering
-\caption{Execution plan (Place holder for now)}
-\label{tab:execution-plan}
 \small
-\begin{tabularx}{\textwidth}{p{2.0cm} X p{2.8cm}}
-\hline
-\textbf{Period} & \textbf{Deliverable} & \textbf{Primary role} \\
-\hline
-
-Sep. 29--Oct. 4 &
-Freeze scope and literature; prepare KITTI/EuRoC loaders; implement evaluation scripts and initial ORB stereo/PnP prototype; submit timeline document.
-& All \\
-
-Oct. 5--12 &
-Stable stereo anchors, metric 3-D map, monocular PnP tracking, five-keyframe local BA; always-stereo and initial-anchor-only baselines.
-& Backend lead \\
-
-Oct. 13--19 &
-Periodic-refresh baseline; integrate SuperPoint+LightGlue and SIFT; begin metric-persistence logging.
-& Front-end + backend \\
-
-Oct. 20--26 &
-End-to-end baseline on KITTI/EuRoC; integrate ALIKED/XFeat as time permits; produce mid-submission quantitative results.
-& All \\
-
-Oct. 27--Nov. 3 &
-Generate future-failure labels; implement and calibrate MSC; compare simple triggers, geometry-only, and full model.
-& MSC/evaluation lead \\
-
-Nov. 4--10 &
-Full KITTI Pareto experiments, MSC ablations, feature-dependent metric-persistence study, stress tests.
-& All \\
-
-Nov. 11--16 &
-Zero-shot EuRoC transfer; record and process hardware sequences; profile runtime and stereo duty cycle.
-& Hardware/eval lead \\
-
-Nov. 17--23 &
-Repeat critical runs, failure analysis, final figures/tables, code cleanup, final report and viva material.
-& All \\
-
-\hline
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{3.3cm}@{}}
+\toprule
+\textbf{Week} & \textbf{Dates} & \textbf{Tasks} & \textbf{Deliverable} \\
+\midrule
+1 & Oct 4--10  & Stereo calibration and rectification; EuRoC and KITTI data loaders;
+                 evaluation scripts (evo, KITTI devkit)
+               & Calibrated rig, RMS reprojection error \\
+2 & Oct 11--17 & Front-end: FAST + ORB stereo matching, triangulation with depth covariance,
+                 KLT tracking with circular L/R check
+               & 3D--2D correspondences per frame \\
+3 & Oct 18--24 & P3P + RANSAC initial pose; independent per-camera baseline;
+                 first ATE/RTE on KITTI 00 and EuRoC MH\_01; mount and calibrate Husky rig
+               & Working frame-to-frame VO \\
+\rowcolor{blue!8}
+4 & Oct 25--31 & \textbf{Mid submission (Oct 26)}; rigid-rig LM optimization with analytic Jacobians
+               & \textbf{Mid report}: methodology + preliminary results \\
+5 & Nov 1--7   & Uncertainty-weighted residuals; keyframe selection and windowed BA;
+                 Husky data collection
+               & Full pipeline; Husky sequences recorded \\
+6 & Nov 8--14  & Full evaluation on EuRoC, KITTI 00--10 and Husky; Libviso2 and ORB-SLAM3
+                 baselines; ablations
+               & ATE, RTE, FTE results \\
+7 & Nov 15--21 & FPS and per-stage latency profiling; result tables and trajectory plots;
+                 report writing
+               & Draft final report \\
+\rowcolor{blue!8}
+8 & Nov 22--23 & \textbf{Final submission (Nov 23)}; code clean-up and release
+               & \textbf{Final report + code} \\
+\rowcolor{blue!8}
+-- & Nov 26    & \textbf{Demos}: live run on the Husky and replay of recorded sequences
+               & \textbf{Demo} \\
+\bottomrule
 \end{tabularx}
+\caption{Project timeline}
+\label{tab:timeline}
 \end{table}
 
 
-\section{References}
-export as a bib files for easier call
-1. euroc mav
-2. kitti dataset
-3. Droid SLAM paper (baseline)
-4. RAFT paper
-5. Stereo RAFT
-6. ORB-SLAM3
-7. DPVO
+\begin{thebibliography}{9}\footnotesize
+\bibitem{zhang2000} Z.~Zhang, ``A flexible new technique for camera calibration,'' \emph{IEEE TPAMI}, 22(11), 2000.
+\bibitem{kneip2011} L.~Kneip, D.~Scaramuzza, R.~Siegwart, ``A novel parametrization of the perspective-three-point problem for a direct computation of absolute camera position and orientation,'' \emph{CVPR}, 2011.
+\bibitem{geiger2011} A.~Geiger, J.~Ziegler, C.~Stiller, ``StereoScan: Dense 3D reconstruction in real-time,'' \emph{IEEE Intelligent Vehicles Symposium}, 2011.
+\bibitem{campos2021} C.~Campos, R.~Elvira, J.~J.~G\'omez~Rodr\'iguez, J.~M.~M.~Montiel, J.~D.~Tard\'os, ``ORB-SLAM3: An accurate open-source library for visual, visual--inertial and multi-map SLAM,'' \emph{IEEE T-RO}, 37(6), 2021.
+\bibitem{burri2016} M.~Burri \emph{et al.}, ``The EuRoC micro aerial vehicle datasets,'' \emph{IJRR}, 35(10), 2016.
+\bibitem{geiger2012} A.~Geiger, P.~Lenz, R.~Urtasun, ``Are we ready for autonomous driving: The KITTI vision benchmark suite,'' \emph{CVPR}, 2012.
+\bibitem{umeyama1991} S.~Umeyama, ``Least-squares estimation of transformation parameters between two point patterns,'' \emph{IEEE TPAMI}, 13(4), 1991.
+\bibitem{sturm2012} J.~Sturm, N.~Engelhard, F.~Endres, W.~Burgard, D.~Cremers, ``A benchmark for the evaluation of RGB-D SLAM systems,'' \emph{IROS}, 2012.
+\bibitem{grupp2017} M.~Grupp, ``evo: Python package for the evaluation of odometry and SLAM,'' \url{https://github.com/MichaelGrupp/evo}, 2017.
+\end{thebibliography}
 
 \end{document}
