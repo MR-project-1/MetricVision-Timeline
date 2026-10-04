@@ -40,7 +40,7 @@ In this project, we implement a stereo Visual Odometry (VO) pipeline from scratc
 While single-camera systems suffer from scale drift because a monocular view cannot determine absolute distance without metric priors, a calibrated stereo setup solves this immediately by using its fixed baseline to triangulate true physical depth in meters from the very first frame. However, sequentially estimating a robot's 6 DOF ego-motion from two uncoupled camera streams introduces numerical noise, sensor flicker, and tracking mismatches that cause the left and right estimated paths to diverge and distort the trajectory. To overcome this, our problem formulation introduces a rigid rig constraint. This ensures the mathematical estimation directly mirrors the physical platform, locking the two bolted cameras to move strictly as a single, unified rigid body and producing a stable, drift-free trajectory.
 
 \section{Related Work}
-Existing visual state estimation primarily builds on calibrated stereo frameworks like Libviso2 and ORB-SLAM, which use known intrinsic matrices and fixed baseline geometry to compute depth disparities and estimate ego-motion using Perspective-n-Point (PnP) or local bundle adjustment. In parallel, multi-camera pose estimation and sensor-fusion literature models camera clusters mounted to a common robotic platform using rigid-body kinematic constraints. Rather than tracking each optical sensor independently, these methods couple the multi-view visual observations to a single shared coordinate frame, demonstrating that enforcing static spatial relationships significantly reduces trajectory drift and improves numerical stability across sequential frames.
+Existing visual state estimation primarily builds on calibrated stereo frameworks like Libviso2~\cite{geiger2011} and ORB-SLAM3~\cite{campos2021}, which use known intrinsic matrices and fixed baseline geometry to compute depth disparities and estimate ego-motion using Perspective-n-Point (PnP)~\cite{kneip2011} or local bundle adjustment. In parallel, multi-camera pose estimation and sensor-fusion literature models camera clusters mounted to a common robotic platform using rigid-body kinematic constraints. Rather than tracking each optical sensor independently, these methods couple the multi-view visual observations to a single shared coordinate frame, demonstrating that enforcing static spatial relationships significantly reduces trajectory drift and improves numerical stability across sequential frames.
 
 \section{Proposed Methodology} 
 
@@ -68,7 +68,7 @@ We estimate the camera rig 3D movement for each pair of camera images using a si
 % \node[box, text width=3.4cm] (sm)  at (4.45,0)    {\textbf{Stereo matching}\\ (FAST + ORB)};
 % \node[box, text width=3.4cm] (tri) at (4.45,-1.7) {\textbf{Triangulation}\\ $\Pt,\ \Sig_P$};
 % \node[box, text width=3.4cm] (trk) at (4.45,-3.4) {\textbf{Temporal tracking}\\ KLT +\\ circular L/R check};
-% \node[box, text width=3.4cm] (pnp) at (4.45,-5.1) {\textbf{Pose estimation}\\ (P3P + RANSAC)};
+% \node[box, text width=3.4cm] (pnp) at (4.45,-5.1) {\textbf{Pose estimation}\\ (PnP + RANSAC)};
  
 % % ---------------- back-end ----------------
 % \node[core, text width=3.4cm] (lm)  at (9.45,0)    {\textbf{LM optimization}\\ + rigid-rig constraint};
@@ -128,7 +128,7 @@ $\X_c=(X,Y,Z)^\top$ in camera $c$ projects to pixel $\uu=\pi(\K_c,\X_c)$:
 From $M$ checkerboard views we estimate the intrinsics $\K_L,\K_R$, distortions
 $\mathbf{d}_L,\mathbf{d}_R$ and the extrinsic $\T_{RL}=(\R_{RL},\mathbf{t}_{RL})$, which maps
 points from the left to the right camera frame. Zhang's method~\cite{zhang2000} gives the
-initial values; Levenberg Marquardt (LM) then minimizes the joint reprojection error:
+initial values; Levenberg Marquardt (LM)~\cite{levenberg1944,marquardt1963}  then minimizes the joint reprojection error:
 \begin{equation}
 \begin{split}
 \min_{\K_c,\,\mathbf{d}_c,\,\{\T_{L,m}\},\,\T_{RL}}\ \sum_{m=1}^{M}\sum_{j}\;
@@ -141,8 +141,8 @@ re-estimated online; this frozen transform is the rigid-rig constraint used in
 Section~\ref{sec:rigid}. We target an RMS reprojection error below 0.5\,px.
  
 \subsection{Rectification, stereo matching and triangulation}
-Both images are rectified so that epipolar lines become image rows. FAST corners with ORB
-descriptors, bucketed on a grid for even coverage, are detected in the left image and matched
+Both images are rectified so that epipolar lines become image rows. FAST ~\cite{rosten2006} with ORB
+descriptors~\cite{rublee2011}, bucketed on a grid for even coverage, are detected in the left image and matched
 along the same row in the right image. Matches are kept only if they pass a ratio test, a
 left right consistency check and disparity bounds. For disparity $d=u_L-u_R$, the landmark
 in the left frame and its depth uncertainty are
@@ -154,11 +154,11 @@ Depth uncertainty grows with $Z^2$, so far points are down-weighted in
 Section~\ref{sec:rigid} and points beyond about 40 baselines are discarded.
  
 \subsection{Temporal association and initial pose}
-Features are tracked from frame $k$ to $k{+}1$ with Kanade Lucas Tomasi (KLT) feature tracker. A circular check
+Features are tracked from frame $k$ to $k{+}1$ with Kanade Lucas Tomasi (KLT)~\cite{lucas1981,tomasi1991,bouguet2000} feature tracker. A circular check
 (left $k\!\rightarrow$ left $k{+}1\!\rightarrow$ right $k{+}1\!\rightarrow$ right
 $k\!\rightarrow$ left $k$) removes inconsistent tracks, yielding 3D--2D correspondences
 $\{\Pt_k^i,\uu_{L,k+1}^i,\uu_{R,k+1}^i\}$. An initial relative pose $\T_{k+1,k}$ is obtained
-from P3P~\cite{kneip2011} inside RANSAC on the left image, which also gives the inlier set
+from PnP~\cite{kneip2011} inside RANSAC~\cite{fischler1981} on the left image, which also gives the inlier set
 $\mathcal{I}$.
  
 \subsection{Rigid-rig constrained motion estimation}\label{sec:rigid}
@@ -182,7 +182,7 @@ left camera) and project every landmark into both images through the fixed extri
 \label{eq:rigid}
 \end{equation}
 Here $\rho_H$ is the Huber kernel and $\Sig_{P,i}$ is the triangulation covariance from the
-previous step. We optimize on the manifold with LM, using a left perturbation
+previous step. We optimize on the manifold with LM~\cite{levenberg1944,marquardt1963}, using a left perturbation
 $\dxi=[\delta\boldsymbol{\rho};\delta\boldsymbol{\phi}]\in\mathbb{R}^6$:
 \begin{equation}
 \big(\J^\top\W\J+\mu\,\mathrm{diag}(\J^\top\W\J)\big)\,\dxi=-\J^\top\W\rr,\qquad
@@ -200,7 +200,7 @@ the analytic Jacobians are
 Each stereo track therefore contributes four equations to a six-unknown system instead of
 two, which improves conditioning, especially for translation along the optical axis. After
 convergence, residuals above the 95\% $\chi^2$ threshold (5.99 for 2 DoF) are removed and one
-more LM pass is run.
+more LM~\cite{levenberg1944,marquardt1963} pass is run.
  
 \subsection{Windowed refinement and trajectory integration}
 A new keyframe is created when the inlier count drops below a threshold or the motion since
@@ -225,7 +225,7 @@ Standard Visual odometry methods like (Libviso2~\cite{geiger2011}, ORB-SLAM~\cit
   \item \textbf{Rigid rig constraint formulation.} One $SE(3)$ pose per stereo frame with the calibrated extrinsic held fixed. Inter-camera drift is zero by construction, and the unknowns per frame fall from 12 to 6, with analytic Jacobians for both cameras.
   \item \textbf{Uncertainty weighted stereo residuals.} Each residual is weighted by covariance propagated from disparity noise, so far, low parallax points cannot dominate the pose estimate.
   \item \textbf{Controlled ablation of the constraint.} The same frontend is paired with three backends (independent per-camera estimation, loose averaging of the two estimates, and our rigid coupling constraint), isolating the drift attributable to the constraint alone.
-  \item \textbf{Mobile robot stereo sequences and hardware implementation} A calibrated small stereo dataset collected on a Husky mobile robot, released with the code, extends evaluation close to EuRoC ~\cite{burri2016} and KITTI ~\cite{geiger2012}.
+  \item \textbf{Mobile robot stereo sequences and hardware implementation} A calibrated small stereo dataset collected on a wheelchair mobile robot, released with the code, extends evaluation close to EuRoC ~\cite{burri2016} and KITTI ~\cite{geiger2012}.
 \end{enumerate}
 
 \section{Datasets}
@@ -241,12 +241,12 @@ on a micro aerial vehicle and a 0.54\,m rig on a car) plus our own mobile robot 
 \toprule
 Dataset & Platform & Stereo camera & Rate & Baseline & Ground truth & Sequences used\\
 \midrule
-EuRoC MAV & AscTec Firefly hexacopter & VI-Sensor, $2\times$ global-shutter $752{\times}480$ grayscale
+EuRoC MAV~\cite{burri2016} & AscTec Firefly hexacopter & VI-Sensor, $2\times$ global-shutter $752{\times}480$ grayscale
  & 20\,Hz & $\approx$0.11\,m & Leica MS50 laser tracker (MH, position only); Vicon (V1/V2, 6-DoF)
  & MH\_01--05, V1\_01--03, V2\_01--03 (11)\\
-KITTI Odometry & VW Passat station wagon & $2\times$ Point Grey Flea2 grayscale, $\approx1241{\times}376$ rectified
+KITTI Odometry~\cite{geiger2012} & VW Passat station wagon & $2\times$ Point Grey Flea2 grayscale, $\approx1241{\times}376$ rectified
  & 10\,Hz & $\approx$0.54\,m & OXTS RT3003 GPS/INS & 00--10 (public GT, $\approx$22\,km)\\
-Husky (ours) & Clearpath Husky UGV & Intel Realsense D455 & 30hz & none
+wheelchair (ours) &  wheelchair UGV & Intel Realsense D455 & 30hz & none
  & none & 5 sequences, planned\\
 \bottomrule
 \end{tabularx}
@@ -261,8 +261,8 @@ around Karlsruhe. Sequences 00--10 have public ground truth and are used for all
 results; sequences 11--21 can optionally be submitted to the online leaderboard. Long, fast,
 largely planar trajectories make KITTI the main test of accumulated drift.
  
-\paragraph{Husky (custom)}will be recorded on a Clearpath Husky with a hardware synchronised and calibrated stereo camera (Intel RealSense D455) mounted rigidly at the front. Intrinsics and extrinsic are calibrated with the procedure of
-Section~4.2 before each session and logged with the data in ROS bags. Planned sequences cover an indoor lab, a low-texture corridor, paved outdoor paths, at slow and fast driving speeds and under changing light. Each sequence starts and ends at the same marked pose, so end point error is available even where external ground truth is not.
+\paragraph{Custom dataset} will be recorded on a  wheelchair with a hardware synchronised and calibrated stereo camera (Intel RealSense D455) mounted rigidly at the front. Intrinsics and extrinsic are calibrated with the procedure of
+Section~4.2 before each session and logged with the data in ROS bags. Planned sequences cover an indoor lab, a low texture corridor, paved outdoor paths, at slow and fast driving speeds and under changing light. Each sequence starts and ends at the same marked pose, so end point error is available even where external ground truth is not.
 
 \section{Evaluation}
 Every method is scored on all three datasets with the same accuracy metrics and one speed
@@ -284,12 +284,12 @@ transform $\mathbf{S}$ and translation part $\trans(\cdot)$~\cite{sturm2012}:
 \end{equation}
 \begin{itemize}
   \item \textbf{ATE (m)} measures global trajectory consistency.
-  \item \textbf{RTE (m)} measures local drift: over $\Delta=1$\,s on EuRoC and Husky, plus the
+  \item \textbf{RTE (m)} measures local drift: over $\Delta=1$\,s on EuRoC and wheelchair, plus the
   KITTI-standard $t_{\mathrm{rel}}$ (\%) and $r_{\mathrm{rel}}$ (deg/100\,m) averaged over
   100--800\,m segments. Rotational RPE (deg) is reported alongside it.
-  \item \textbf{FTE (m and \% of path length)} is the end-point error; on closed-loop Husky
+  \item \textbf{FTE (m and \% of path length)} is the end-point error; on closed-loop wheelchair
   sequences it equals the distance between the final estimate and the start pose.
-  \item \textbf{FPS and per-stage latency (ms)} are measured on a laptop GPU and on the Husky's onboard computer.
+  \item \textbf{FPS and per-stage latency (ms)} are measured on a laptop GPU and on the wheelchair's onboard computer.
   \item \textbf{Tracking success (\%)} is the fraction of frames with a valid pose, which exposes
   failures that averaged errors hide.
 \end{itemize}
@@ -303,23 +303,26 @@ transform $\mathbf{S}$ and translation part $\trans(\cdot)$~\cite{sturm2012}:
 \toprule
 \textbf{Week} & \textbf{Dates} & \textbf{Tasks} & \textbf{Deliverable} \\
 \midrule
-1 & Oct 4--10  & Stereo calibration and rectification; EuRoC and KITTI data loaders;
-                 evaluation scripts (evo, KITTI devkit)
+1 & Oct 4--11  & Stereo calibration~\cite{zhang2000} and rectification; EuRoC~\cite{burri2016} and
+                 KITTI~\cite{geiger2012} data loaders; evaluation scripts (evo~\cite{grupp2017}, KITTI devkit)
                & Calibrated rig, RMS reprojection error \\
-2 & Oct 11--17 & Front-end: FAST + ORB stereo matching, triangulation with depth covariance,
-                 KLT tracking with circular L/R check
+2 & Oct 12--18 & Front-end: FAST~\cite{rosten2006} + ORB~\cite{rublee2011} stereo matching,
+                 triangulation with depth covariance, KLT~\cite{lucas1981,tomasi1991} tracking
+                 with circular L/R check
                & 3D--2D correspondences per frame \\
-3 & Oct 18--24 & P3P + RANSAC initial pose; independent per-camera baseline;
-                 first ATE/RTE on KITTI 00 and EuRoC MH\_01; mount and calibrate Husky rig
+3 & Oct 19--24 & PnP~\cite{kneip2011} + RANSAC~\cite{fischler1981} initial pose; independent
+                 per-camera baseline; first ATE/RTE on KITTI 00 and EuRoC MH\_01; mount and
+                 calibrate wheelchair rig
                & Working frame-to-frame VO \\
 \rowcolor{blue!8}
-4 & Oct 25--31 & \textbf{Mid submission (Oct 26)}; rigid-rig LM optimization with analytic Jacobians
+4 & Oct 25--31 & \textbf{Mid submission (Oct 26)}; rigid-rig LM~\cite{levenberg1944,marquardt1963}
+                 optimization with analytic Jacobians
                & \textbf{Mid report}: methodology + preliminary results \\
 5 & Nov 1--7   & Uncertainty-weighted residuals; keyframe selection and windowed BA;
-                 Husky data collection
-               & Full pipeline; Husky sequences recorded \\
-6 & Nov 8--14  & Full evaluation on EuRoC, KITTI 00--10 and Husky; Libviso2 and ORB-SLAM3
-                 baselines; ablations
+                 wheelchair data collection
+               & Full pipeline; wheelchair sequences recorded \\
+6 & Nov 8--14  & Full evaluation on EuRoC, KITTI 00--10 and wheelchair; Libviso2~\cite{geiger2011}
+                 and ORB-SLAM3~\cite{campos2021} baselines; ablations
                & ATE, RTE, FTE results \\
 7 & Nov 15--21 & FPS and per-stage latency profiling; result tables and trajectory plots;
                  report writing
@@ -328,25 +331,32 @@ transform $\mathbf{S}$ and translation part $\trans(\cdot)$~\cite{sturm2012}:
 8 & Nov 22--23 & \textbf{Final submission (Nov 23)}; code clean-up and release
                & \textbf{Final report + code} \\
 \rowcolor{blue!8}
--- & Nov 26    & \textbf{Demos}: live run on the Husky and replay of recorded sequences
+-- & Nov 26    & \textbf{Demos}: live run on the wheelchair and replay of recorded sequences
                & \textbf{Demo} \\
 \bottomrule
 \end{tabularx}
-\caption{Project timeline}
+\caption{Project timeline. Shaded rows mark submission and demo milestones.}
 \label{tab:timeline}
 \end{table}
 
-
-\begin{thebibliography}{9}\footnotesize
-\bibitem{zhang2000} Z.~Zhang, ``A flexible new technique for camera calibration,'' \emph{IEEE TPAMI}, 22(11), 2000.
-\bibitem{kneip2011} L.~Kneip, D.~Scaramuzza, R.~Siegwart, ``A novel parametrization of the perspective-three-point problem for a direct computation of absolute camera position and orientation,'' \emph{CVPR}, 2011.
-\bibitem{geiger2011} A.~Geiger, J.~Ziegler, C.~Stiller, ``StereoScan: Dense 3D reconstruction in real-time,'' \emph{IEEE Intelligent Vehicles Symposium}, 2011.
-\bibitem{campos2021} C.~Campos, R.~Elvira, J.~J.~G\'omez~Rodr\'iguez, J.~M.~M.~Montiel, J.~D.~Tard\'os, ``ORB-SLAM3: An accurate open-source library for visual, visual--inertial and multi-map SLAM,'' \emph{IEEE T-RO}, 37(6), 2021.
-\bibitem{burri2016} M.~Burri \emph{et al.}, ``The EuRoC micro aerial vehicle datasets,'' \emph{IJRR}, 35(10), 2016.
-\bibitem{geiger2012} A.~Geiger, P.~Lenz, R.~Urtasun, ``Are we ready for autonomous driving: The KITTI vision benchmark suite,'' \emph{CVPR}, 2012.
-\bibitem{umeyama1991} S.~Umeyama, ``Least-squares estimation of transformation parameters between two point patterns,'' \emph{IEEE TPAMI}, 13(4), 1991.
-\bibitem{sturm2012} J.~Sturm, N.~Engelhard, F.~Endres, W.~Burgard, D.~Cremers, ``A benchmark for the evaluation of RGB-D SLAM systems,'' \emph{IROS}, 2012.
-\bibitem{grupp2017} M.~Grupp, ``evo: Python package for the evaluation of odometry and SLAM,'' \url{https://github.com/MichaelGrupp/evo}, 2017.
+\begin{thebibliography}{99}\footnotesize
+\bibitem{zhang2000} Z.~Zhang, ``A flexible new technique for camera calibration,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.}, vol.~22, no.~11, pp.~1330--1334, Nov. 2000.
+\bibitem{levenberg1944} K.~Levenberg, ``A method for the solution of certain non-linear problems in least squares,'' \emph{Quart. Appl. Math.}, vol.~2, no.~2, pp.~164--168, 1944.
+\bibitem{marquardt1963} D.~W.~Marquardt, ``An algorithm for least-squares estimation of nonlinear parameters,'' \emph{J. Soc. Ind. Appl. Math.}, vol.~11, no.~2, pp.~431--441, Jun. 1963.
+\bibitem{rosten2006} E.~Rosten and T.~Drummond, ``Machine learning for high-speed corner detection,'' in \emph{Proc. Eur. Conf. Comput. Vis. (ECCV)}, Graz, Austria, 2006, pp.~430--443.
+\bibitem{rublee2011} E.~Rublee, V.~Rabaud, K.~Konolige, and G.~Bradski, ``ORB: An efficient alternative to SIFT or SURF,'' in \emph{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, Barcelona, Spain, 2011, pp.~2564--2571.
+\bibitem{lucas1981} B.~D.~Lucas and T.~Kanade, ``An iterative image registration technique with an application to stereo vision,'' in \emph{Proc. 7th Int. Joint Conf. Artif. Intell. (IJCAI)}, Vancouver, BC, Canada, 1981, pp.~674--679.
+\bibitem{tomasi1991} C.~Tomasi and T.~Kanade, ``Detection and tracking of point features,'' Carnegie Mellon Univ., Pittsburgh, PA, USA, Tech. Rep. CMU-CS-91-132, Apr. 1991.
+\bibitem{bouguet2000} J.-Y.~Bouguet, ``Pyramidal implementation of the Lucas Kanade feature tracker: Description of the algorithm,'' Intel Corp., Microprocessor Research Labs, Tech. Rep., 2000.
+\bibitem{kneip2011} L.~Kneip, D.~Scaramuzza, and R.~Siegwart, ``A novel parametrization of the perspective-three-point problem for a direct computation of absolute camera position and orientation,'' in \emph{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Colorado Springs, CO, USA, 2011, pp.~2969--2976.
+\bibitem{fischler1981} M.~A.~Fischler and R.~C.~Bolles, ``Random sample consensus: A paradigm for model fitting with applications to image analysis and automated cartography,'' \emph{Commun. ACM}, vol.~24, no.~6, pp.~381--395, Jun. 1981.
+\bibitem{geiger2011} A.~Geiger, J.~Ziegler, and C.~Stiller, ``StereoScan: Dense 3D reconstruction in real-time,'' in \emph{Proc. IEEE Intell. Vehicles Symp. (IV)}, Baden-Baden, Germany, 2011, pp.~963--968.
+\bibitem{campos2021} C.~Campos, R.~Elvira, J.~J.~G\'omez~Rodr\'iguez, J.~M.~M.~Montiel, and J.~D.~Tard\'os, ``ORB-SLAM3: An accurate open-source library for visual, visual--inertial, and multimap SLAM,'' \emph{IEEE Trans. Robot.}, vol.~37, no.~6, pp.~1874--1890, Dec. 2021.
+\bibitem{burri2016} M.~Burri \emph{et al.}, ``The EuRoC micro aerial vehicle datasets,'' \emph{Int. J. Robot. Res.}, vol.~35, no.~10, pp.~1157--1163, Sep. 2016.
+\bibitem{geiger2012} A.~Geiger, P.~Lenz, and R.~Urtasun, ``Are we ready for autonomous driving? The KITTI vision benchmark suite,'' in \emph{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Providence, RI, USA, 2012, pp.~3354--3361.
+\bibitem{umeyama1991} S.~Umeyama, ``Least-squares estimation of transformation parameters between two point patterns,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.}, vol.~13, no.~4, pp.~376--380, Apr. 1991.
+\bibitem{sturm2012} J.~Sturm, N.~Engelhard, F.~Endres, W.~Burgard, and D.~Cremers, ``A benchmark for the evaluation of RGB-D SLAM systems,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS)}, Vilamoura, Portugal, 2012, pp.~573--580.
+\bibitem{grupp2017} M.~Grupp, ``evo: Python package for the evaluation of odometry and SLAM,'' 2017. [Online]. Available: \url{https://github.com/MichaelGrupp/evo}
 \end{thebibliography}
 
 \end{document}
