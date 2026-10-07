@@ -37,10 +37,10 @@
 In this project, we implement a stereo Visual Odometry (VO) pipeline from scratch to track a robot’s motion using two cameras. We first calibrate the cameras to get the lens parameters and the baseline transform between them. When running the visual odometry, instead of letting each camera calculate its own path or updating frames loosely, we add  a strict rigid-rig constraint: the relative position and orientation between the left and right cameras must stay exactly constant over time. By locking both cameras to move as a single rigid body, the system stops tracking errors from causing inter-camera drift and produces a stable, scale-consistent trajectory.
 
 \section{Motivation and Problem Statement}
-While single-camera systems suffer from scale drift because a monocular view cannot determine absolute distance without metric priors, a calibrated stereo setup solves this immediately by using its fixed baseline to triangulate true physical depth in meters from the very first frame. However, sequentially estimating a robot's 6 DOF ego-motion from two uncoupled camera streams introduces numerical noise, sensor flicker, and tracking mismatches that cause the left and right estimated paths to diverge and distort the trajectory. To overcome this, our problem formulation introduces a rigid rig constraint. This ensures the mathematical estimation directly mirrors the physical platform, locking the two bolted cameras to move strictly as a single, unified rigid body and producing a stable, drift-free trajectory.
+While single camera systems suffer from scale drift because a monocular view cannot determine absolute distance without metric priors, a calibrated stereo setup solves this immediately by using its fixed baseline to triangulate true physical depth in meters from the very first frame. However, sequentially estimating a robot's 6 DOF motion from two uncoupled camera streams introduces numerical noise, sensor flicker, and tracking mismatches that cause the left and right estimated paths to diverge and distort the trajectory. To overcome this, our problem formulation introduces a rigid rig constraint. This ensures the mathematical estimation directly mirrors the physical platform, locking the two bolted cameras to move strictly as a single, unified rigid body and producing a stable, drift-free trajectory.
 
 \section{Related Work}
-Existing visual state estimation primarily builds on calibrated stereo frameworks like Libviso2~\cite{geiger2011} and ORB-SLAM3~\cite{campos2021}, which use known intrinsic matrices and fixed baseline geometry to compute depth disparities and estimate ego-motion using Perspective-n-Point (PnP)~\cite{kneip2011} or local bundle adjustment. In parallel, multi-camera pose estimation and sensor-fusion literature models camera clusters mounted to a common robotic platform using rigid-body kinematic constraints. Rather than tracking each optical sensor independently, these methods couple the multi-view visual observations to a single shared coordinate frame, demonstrating that enforcing static spatial relationships significantly reduces trajectory drift and improves numerical stability across sequential frames.
+Existing visual state estimation primarily builds on calibrated stereo frameworks like Libviso2~\cite{geiger2011} and ORB-SLAM3~\cite{campos2021}, which use known intrinsic matrices and fixed baseline geometry to compute depth disparities and estimate ego-motion using Perspective-n-Point (PnP)~\cite{kneip2011} or local bundle adjustment. In parallel, multi camera pose estimation and sensor-fusion literature models camera clusters mounted to a common robotic platform using rigid body kinematic constraints. Rather than tracking each optical sensor independently, these methods couple the multi-view visual observations to a single shared coordinate frame, demonstrating that enforcing static spatial relationships significantly reduces trajectory drift and improves numerical stability across sequential frames.
 
 \section{Proposed Methodology} 
 
@@ -125,10 +125,10 @@ $\X_c=(X,Y,Z)^\top$ in camera $c$ projects to pixel $\uu=\pi(\K_c,\X_c)$:
 \uu=\pi(\K_c,\X_c)=\begin{bmatrix} f_x X/Z + c_x \\ f_y Y/Z + c_y\end{bmatrix},\qquad
 \K_c=\begin{bmatrix} f_x & 0 & c_x\\ 0 & f_y & c_y\\ 0&0&1\end{bmatrix}.
 \end{equation}
-From $M$ checkerboard views we estimate the intrinsics $\K_L,\K_R$, distortions
+From $M$ checkerboard views we estimate the intrinsics $\K_L,\K_R$ with the camera  of focal lengths and principal points, distortions
 $\mathbf{d}_L,\mathbf{d}_R$ and the extrinsic $\T_{RL}=(\R_{RL},\mathbf{t}_{RL})$, which maps
 points from the left to the right camera frame. Zhang's method~\cite{zhang2000} gives the
-initial values; Levenberg Marquardt (LM)~\cite{levenberg1944,marquardt1963}  then minimizes the joint reprojection error:
+initial values for Levenberg Marquardt (LM) optimization ~\cite{levenberg1944,marquardt1963} to then minimizes the \textbf{joint reprojection error}
 \begin{equation}
 \begin{split}
 \min_{\K_c,\,\mathbf{d}_c,\,\{\T_{L,m}\},\,\T_{RL}}\ \sum_{m=1}^{M}\sum_{j}\;
@@ -136,29 +136,27 @@ initial values; Levenberg Marquardt (LM)~\cite{levenberg1944,marquardt1963}  the
 +\;&\big\|\uu^{R}_{mj}-\pi(\K_R,\mathbf{d}_R,\T_{RL}\T_{L,m}\Pt_j)\big\|^2 .
 \end{split}
 \end{equation}
-The baseline is $b=\|\mathbf{t}_{RL}\|$. $\T_{RL}$ is frozen after calibration and never
-re-estimated online; this frozen transform is the rigid-rig constraint used in
+The baseline is $b=\|\mathbf{t}_{RL}\|$ which is the distance between the 2 camera centers. $\T_{RL}$ is frozen after calibration to prevent inter camera drift as this frozen transform is the rigid rig constraint used in
 Section~\ref{sec:rigid}. We target an RMS reprojection error below 0.5\,px.
  
 \subsection{Rectification, stereo matching and triangulation}
-Both images are rectified so that epipolar lines become image rows. FAST ~\cite{rosten2006} with ORB
-descriptors~\cite{rublee2011}, bucketed on a grid for even coverage, are detected in the left image and matched
-along the same row in the right image. Matches are kept only if they pass a ratio test, a
-left right consistency check and disparity bounds. For disparity $d=u_L-u_R$, the landmark
-in the left frame and its depth uncertainty are
+Both images are rectified so that the corresponding points occur on the same image row. \textbf{FAST} ~\cite{rosten2006} for detecting corners with \textbf{ORB} to get feature descriptors~\cite{rublee2011}, bucketed on a grid for even coverage, are detected in the left image and matched
+along the same row in the right image. Matches are kept only if they pass a ratio test which checks whether the best descriptor match is significantly better than the second best one, a
+left right consistency check and disparity bounds. For disparity $d=u_L-u_R$ which is the horizontal difference between the corresponding frames, the landmark
+in the left frame and its depth uncertainty $(\sigma_Z)$ are
 \begin{equation}
 Z=\frac{f\,b}{d},\qquad X=\frac{(u_L-c_x)\,Z}{f},\qquad Y=\frac{(v_L-c_y)\,Z}{f},\qquad
 \sigma_Z\approx\frac{Z^2}{f\,b}\,\sigma_d .
 \end{equation}
 Depth uncertainty grows with $Z^2$, so far points are down-weighted in
-Section~\ref{sec:rigid} and points beyond about 40 baselines are discarded.
+Section~\ref{sec:rigid} and points beyond about 40 baselines are discarded as far way points have very less disparity.
  
 \subsection{Temporal association and initial pose}
 Features are tracked from frame $k$ to $k{+}1$ with Kanade Lucas Tomasi (KLT)~\cite{lucas1981,tomasi1991,bouguet2000} feature tracker. A circular check
 (left $k\!\rightarrow$ left $k{+}1\!\rightarrow$ right $k{+}1\!\rightarrow$ right
 $k\!\rightarrow$ left $k$) removes inconsistent tracks, yielding 3D--2D correspondences
 $\{\Pt_k^i,\uu_{L,k+1}^i,\uu_{R,k+1}^i\}$. An initial relative pose $\T_{k+1,k}$ is obtained
-from PnP~\cite{kneip2011} inside RANSAC~\cite{fischler1981} on the left image, which also gives the inlier set
+from Perspective N Point (PnP)~\cite{kneip2011} with RANSAC~\cite{fischler1981} on the left image, which also gives the inlier set
 $\mathcal{I}$.
  
 \subsection{Rigid-rig constrained motion estimation}\label{sec:rigid}
@@ -168,7 +166,7 @@ the right camera motion is fully determined by the left one:
 \T^{R}_{k+1,k}=\T_{RL}\,\T^{L}_{k+1,k}\,\T_{RL}^{-1}\qquad\forall k .
 \end{equation}
 Estimating each camera separately uses 12 DoF per frame, 6 of which are redundant and absorb
-noise as inter-camera drift. We instead solve for one body pose $\T\in SE(3)$ (body frame =
+noise as inter camera drift. We instead solve for one body pose $\T\in SE(3)$ (body frame =
 left camera) and project every landmark into both images through the fixed extrinsic:
 \begin{equation}
 \rr^i_L(\T)=\uu^i_{L,k+1}-\pi(\K_L,\T\Pt^i_k),\qquad
@@ -178,12 +176,12 @@ left camera) and project every landmark into both images through the fixed extri
 \T^\ast_{k+1,k}=\arg\min_{\T\in SE(3)}\sum_{i\in\mathcal{I}}
 \rho_H\!\big(\rr^{i\top}_L\Sig_i^{-1}\rr^i_L\big)+\rho_H\!\big(\rr^{i\top}_R\Sig_i^{-1}\rr^i_R\big),
 \qquad
-\Sig_i=\sigma_u^2\I_2+\J_{\pi,i}\Sig_{P,i}\J_{\pi,i}^{\top}.
+\Sig_{P,i}=\sigma_u^2\I_2+\J_{\pi,i}\Sig_{P,i}\J_{\pi,i}^{\top}.
 \label{eq:rigid}
 \end{equation}
-Here $\rho_H$ is the Huber kernel and $\Sig_{P,i}$ is the triangulation covariance from the
-previous step. We optimize on the manifold with LM~\cite{levenberg1944,marquardt1963}, using a left perturbation
-$\dxi=[\delta\boldsymbol{\rho};\delta\boldsymbol{\phi}]\in\mathbb{R}^6$:
+Here $\rho_H$ is the Huber kernel which is applied as some correspondences can still be outliers and $\Sig_{P,i}$ is the triangulation covariance from the
+previous step due to pixel residuals and uncertainty. We optimize on the manifold with LM update equation~\cite{levenberg1944,marquardt1963}, using a left perturbation
+$\dxi=[\delta\boldsymbol{\rho};\delta\boldsymbol{\phi}]\in\mathbb{R}^6$ with rotation and translation increment:
 \begin{equation}
 \big(\J^\top\W\J+\mu\,\mathrm{diag}(\J^\top\W\J)\big)\,\dxi=-\J^\top\W\rr,\qquad
 \T\leftarrow\exp(\dxi^\wedge)\,\T .
@@ -197,21 +195,21 @@ the analytic Jacobians are
 \begin{bmatrix}\I_3 & -\X^\wedge\end{bmatrix},\\
 \frac{\partial\pi}{\partial\X}=\begin{bmatrix} f_x/Z & 0 & -f_xX/Z^2\\ 0 & f_y/Z & -f_yY/Z^2\end{bmatrix}.
 \end{gather}
-Each stereo track therefore contributes four equations to a six-unknown system instead of
+Each stereo track therefore contributes four equations to a six unknown system instead of
 two, which improves conditioning, especially for translation along the optical axis. After
 convergence, residuals above the 95\% $\chi^2$ threshold (5.99 for 2 DoF) are removed and one
 more LM~\cite{levenberg1944,marquardt1963} pass is run.
  
 \subsection{Windowed refinement and trajectory integration}
 A new keyframe is created when the inlier count drops below a threshold or the motion since
-the last keyframe exceeds a rotation or translation limit. A sliding-window bundle adjustment
+the last keyframe exceeds a rotation or translation limit. A slidingwindow bundle adjustment
 over the last $N$ keyframes refines poses and landmarks jointly, still with one pose per rig
-($\T_{LL}=\I$, oldest keyframe fixed for gauge):
+($\T_{LL}=\I$, oldest keyframe fixed for gauge by establishing the coordinate frame):
 \begin{equation}
 \min_{\{\T_{W,k}\},\{\Pt_j\}}\ \sum_{k\in\mathcal{W}}\sum_{j\in\mathcal{V}_k}\sum_{c\in\{L,R\}}
 \rho_H\!\Big(\big\|\uu^c_{kj}-\pi\big(\K_c,\T_{cL}\T_{W,k}^{-1}\Pt_j\big)\big\|^2_{\Sig}\Big).
 \end{equation}
-The global pose is integrated as $\T_{W,k+1}=\T_{W,k}\,\T_{k+1,k}^{-1}$. The system has no
+The global pose or trajectory is integrated as $\T_{W,k+1}=\T_{W,k}\,\T_{k+1,k}^{-1}$. The system has no
 loop closure, so all reported drift is pure odometry drift.
  
 \subsection{Contributions and novelty}
@@ -222,9 +220,9 @@ Standard Visual odometry methods like (Libviso2~\cite{geiger2011}, ORB-SLAM~\cit
 
 \begin{enumerate}
   \item \textbf{From scratch, end to end pipeline.} Every stage, from checkerboard calibration to trajectory generation, will be implemented for deeper understanding.
-  \item \textbf{Rigid rig constraint formulation.} One $SE(3)$ pose per stereo frame with the calibrated extrinsic held fixed. Inter-camera drift is zero by construction, and the unknowns per frame fall from 12 to 6, with analytic Jacobians for both cameras.
-  \item \textbf{Uncertainty weighted stereo residuals.} Each residual is weighted by covariance propagated from disparity noise, so far, low parallax points cannot dominate the pose estimate.
-  \item \textbf{Controlled ablation of the constraint.} The same frontend is paired with three backends (independent per-camera estimation, loose averaging of the two estimates, and our rigid coupling constraint), isolating the drift attributable to the constraint alone.
+  \item \textbf{Rigid rig constraint formulation.} One pose per stereo frame with the calibrated extrinsic held fixed. Inter camera drift should be close to zero by construction, and the unknowns per frame fall from 12 to 6, with analytic Jacobians for both cameras.
+  \item \textbf{Uncertainty weighted stereo residuals.} Each residual is weighted by covariance propagated from disparity noise, so far, low error points cannot dominate the pose estimate.
+  \item \textbf{Controlled ablation of the constraint.} The same frontend is paired with three backends (independent per camera estimation, loose averaging of the two estimates, and our rigid coupling constraint), isolating the drift attributable to the constraint alone.
   \item \textbf{Mobile robot stereo sequences and hardware implementation} A calibrated small stereo dataset collected on a wheelchair mobile robot, released with the code, extends evaluation close to EuRoC ~\cite{burri2016} and KITTI ~\cite{geiger2012}.
 \end{enumerate}
 
@@ -246,7 +244,7 @@ EuRoC MAV~\cite{burri2016} & AscTec Firefly hexacopter & VI-Sensor, $2\times$ gl
  & MH\_01--05, V1\_01--03, V2\_01--03 (11)\\
 KITTI Odometry~\cite{geiger2012} & VW Passat station wagon & $2\times$ Point Grey Flea2 grayscale, $\approx1241{\times}376$ rectified
  & 10\,Hz & $\approx$0.54\,m & OXTS RT3003 GPS/INS & 00--10 (public GT, $\approx$22\,km)\\
-wheelchair (ours) &  wheelchair UGV & Intel Realsense D455 & 30hz & none
+wheelchair (ours) &  wheelchair & Intel Realsense D455 & 30hz & none
  & none & 5 sequences, planned\\
 \bottomrule
 \end{tabularx}
@@ -258,17 +256,17 @@ wheelchair (ours) &  wheelchair UGV & Intel Realsense D455 & 30hz & none
  
 \paragraph{KITTI Odometry~\cite{geiger2012}} records driving in urban, residential and highway scenes
 around Karlsruhe. Sequences 00--10 have public ground truth and are used for all quantitative
-results; sequences 11--21 can optionally be submitted to the online leaderboard. Long, fast,
+results. Long, fast,
 largely planar trajectories make KITTI the main test of accumulated drift.
  
 \paragraph{Custom dataset} will be recorded on a  wheelchair with a hardware synchronised and calibrated stereo camera (Intel RealSense D455) mounted rigidly at the front. Intrinsics and extrinsic are calibrated with the procedure of
-Section~4.2 before each session and logged with the data in ROS bags. Planned sequences cover an indoor lab, a low texture corridor, paved outdoor paths, at slow and fast driving speeds and under changing light. Each sequence starts and ends at the same marked pose, so end point error is available even where external ground truth is not.
+Section~4.2 using an open source framework before each session and logged with the data in ROS bags. Planned sequences cover an indoor lab, a low texture corridor, paved outdoor paths, at slow and fast driving speeds and under changing light. Each sequence starts and ends at the same marked pose, so end point error is available even where external ground truth is not.
 
 \section{Evaluation}
 Every method is scored on all three datasets with the same accuracy metrics and one speed
 metric, so the effect of the rigid rig constraint can be read directly from the ablation rows.
  
-Estimated trajectories are aligned to ground truth with a 6-DoF $SE(3)$ Umeyama
+Estimated trajectories are aligned to ground truth with a 6 DoF $SE(3)$ Umeyama
 alignment~\cite{umeyama1991} and no scale correction, because stereo is metric and scale error
 must stay visible. With ground-truth poses $\mathbf{Q}_k$, estimates $\mathbf{P}_k$, alignment
 transform $\mathbf{S}$ and translation part $\trans(\cdot)$~\cite{sturm2012}:
@@ -283,13 +281,13 @@ transform $\mathbf{S}$ and translation part $\trans(\cdot)$~\cite{sturm2012}:
 \mathrm{FTE}_{\%}=100\cdot\frac{\mathrm{FTE}}{\sum_k\big\|\mathbf{p}^{\mathrm{gt}}_{k+1}-\mathbf{p}^{\mathrm{gt}}_k\big\|}.
 \end{equation}
 \begin{itemize}
-  \item \textbf{ATE (m)} measures global trajectory consistency.
-  \item \textbf{RTE (m)} measures local drift: over $\Delta=1$\,s on EuRoC and wheelchair, plus the
+  \item \textbf{ATE (Absolute Trajectory Error) (m)} measures global trajectory consistency.
+  \item \textbf{RTE (Relative Trajectory Error) (m)} measures local drift: over $\Delta=1$\,s on EuRoC and wheelchair, plus the
   KITTI-standard $t_{\mathrm{rel}}$ (\%) and $r_{\mathrm{rel}}$ (deg/100\,m) averaged over
   100--800\,m segments. Rotational RPE (deg) is reported alongside it.
-  \item \textbf{FTE (m and \% of path length)} is the end-point error; on closed-loop wheelchair
-  sequences it equals the distance between the final estimate and the start pose.
-  \item \textbf{FPS and per-stage latency (ms)} are measured on a laptop GPU and on the wheelchair's onboard computer.
+  \item \textbf{FTE (Final Trajectory Error) (m and \% of path length)} is the end point error, on wheelchair
+  sequences. It equals the distance between the final estimate and the start pose.
+  \item \textbf{FPS (Frames Per Second) and per stage latency (ms)} are measured on a laptop GPU and on the wheelchair's onboard computer.
   \item \textbf{Tracking success (\%)} is the fraction of frames with a valid pose, which exposes
   failures that averaged errors hide.
 \end{itemize}
@@ -303,32 +301,30 @@ transform $\mathbf{S}$ and translation part $\trans(\cdot)$~\cite{sturm2012}:
 \toprule
 \textbf{Week} & \textbf{Dates} & \textbf{Tasks} & \textbf{Deliverable} \\
 \midrule
-1 & Oct 4--11  & Stereo calibration~\cite{zhang2000} and rectification; EuRoC~\cite{burri2016} and
-                 KITTI~\cite{geiger2012} data loaders; evaluation scripts (evo~\cite{grupp2017}, KITTI devkit)
+1 & Oct 4--11  &  Create a CAD model for camera mount and Stereo calibration~\cite{zhang2000}, rectification, EuRoC~\cite{burri2016} and
+                 KITTI~\cite{geiger2012} data loaders, evaluation scripts (evo~\cite{grupp2017}, KITTI devkit)
                & Calibrated rig, RMS reprojection error \\
 2 & Oct 12--18 & Front-end: FAST~\cite{rosten2006} + ORB~\cite{rublee2011} stereo matching,
                  triangulation with depth covariance, KLT~\cite{lucas1981,tomasi1991} tracking
                  with circular L/R check
                & 3D--2D correspondences per frame \\
-3 & Oct 19--24 & PnP~\cite{kneip2011} + RANSAC~\cite{fischler1981} initial pose; independent
-                 per-camera baseline; first ATE/RTE on KITTI 00 and EuRoC MH\_01; mount and
-                 calibrate wheelchair rig
-               & Working frame-to-frame VO \\
+3 & Oct 19--24 & PnP~\cite{kneip2011} + RANSAC~\cite{fischler1981} initial pose, first ATE/RTE on KITTI 00 and EuRoC MH\_01,
+               & Working stereo VO \\
 \rowcolor{blue!8}
-4 & Oct 25--31 & \textbf{Mid submission (Oct 26)}; rigid-rig LM~\cite{levenberg1944,marquardt1963}
+4 & Oct 25--31 & \textbf{Mid submission (Oct 26)}: rigid rig LM~\cite{levenberg1944,marquardt1963}
                  optimization with analytic Jacobians
                & \textbf{Mid report}: methodology + preliminary results \\
-5 & Nov 1--7   & Uncertainty-weighted residuals; keyframe selection and windowed BA;
+5 & Nov 1--7   & Uncertainty weighted residuals, keyframe selection and windowed bundle adjustment,
                  wheelchair data collection
                & Full pipeline; wheelchair sequences recorded \\
 6 & Nov 8--14  & Full evaluation on EuRoC, KITTI 00--10 and wheelchair; Libviso2~\cite{geiger2011}
-                 and ORB-SLAM3~\cite{campos2021} baselines; ablations
+                 and ORB-SLAM3~\cite{campos2021} baselines
                & ATE, RTE, FTE results \\
-7 & Nov 15--21 & FPS and per-stage latency profiling; result tables and trajectory plots;
+7 & Nov 15--21 & FPS, result tables, trajectory plots and 
                  report writing
                & Draft final report \\
 \rowcolor{blue!8}
-8 & Nov 22--23 & \textbf{Final submission (Nov 23)}; code clean-up and release
+8 & Nov 22--23 & \textbf{Final submission (Nov 23)}: code clean-up and release
                & \textbf{Final report + code} \\
 \rowcolor{blue!8}
 -- & Nov 26    & \textbf{Demos}: live run on the wheelchair and replay of recorded sequences
