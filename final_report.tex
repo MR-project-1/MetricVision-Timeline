@@ -52,10 +52,11 @@ of the gain comes from keeping landmarks across frames rather than re-triangulat
 which revises past poses and is therefore reported separately, ATE falls to 1.8\,m. Learned matchers double the number of
 inliers but do not reduce translational drift below that of SIFT; they pay off only under darkness, blur and fast
 motion, where the classical front end loses 2--5\% of frames. We also adapt RoMeO-style gated monocular depth
-priors to a stereo BA and test semantic and geometric handling of moving objects; on these data neither improves
-on BA alone, and we trace both results to their cause. The classical system runs at 22.8--25.4\,fps on the
-wheelchair, above the 15\,fps camera rate, with online stereo self-calibration for a camera mount that moves
-between sessions.
+priors to a stereo BA and test semantic and geometric handling of moving objects; on KITTI neither improves on BA
+alone, and we trace both results to their cause. On the wheelchair, evaluated against lidar-inertial
+odometry, the classical system runs at 23.5\,fps (cameras at 15\,fps), keeps metric scale within 2\% on straight
+stretches and reaches 0.27\,m ATE on a 17.5\,m loop with 369$^\circ$ of turns; there, the learned front end fails
+in turns, and masking people who walk in front of the chair does not help the classical front end.
 \end{abstract}
 
 \section{Introduction}
@@ -92,8 +93,8 @@ same rectified row, the top-down path against wheel odometry, and per-frame stat
   \item an adaptation of RoMeO-style gated monocular depth priors~\cite{romeo} to a \emph{stereo} window BA, and an
   evaluation of semantic masking against a class-agnostic consistency test for moving and occluded points, with an
   analysis of why neither helps on these data (Secs.~\ref{sec:priorsmethod}--\ref{sec:priors});
-  \item a ROS~2 deployment on the wheelchair with MC-Calib calibration and online stereo self-calibration, evaluated on
-  recorded runs against wheel odometry (Sec.~\ref{sec:wheelchair}).
+  \item a ROS~2 deployment on the wheelchair with MC-Calib calibration and online stereo self-calibration, evaluated
+  against lidar-inertial odometry on recordings with people walking past the chair (Sec.~\ref{sec:wheelchair}).
 \end{itemize}
 
 \begin{figure*}[t]
@@ -166,7 +167,8 @@ else is held fixed.
   stereo depth is weak? RoMeO~\cite{romeo} shows benefits in monocular VO, where there is no metric depth at all.
   (Sec.~\ref{sec:priors})
   \item \emph{Dynamic objects.} Does removing features on movable classes~\cite{dynaslam}, or a class-agnostic test
-  of each new stereo point against its fused landmark, reduce drift in street scenes? (Sec.~\ref{sec:priors})
+  of each new stereo point against its fused landmark, reduce drift in street scenes, and indoors when people walk
+  in front of the robot? (Secs.~\ref{sec:priors}, \ref{sec:wheelchair})
   \item \emph{Deployment.} Does the system run at camera rate on the wheelchair, and what limits it there?
   (Sec.~\ref{sec:wheelchair})
 \end{enumerate}
@@ -174,31 +176,29 @@ else is held fixed.
 \textbf{Evidence rule.} Each configuration is one deterministic run, so we cannot give confidence intervals. To
 avoid reading small differences as effects, we call a difference an \emph{effect} only if ATE and devkit
 translational drift $t_\mathrm{rel}$ change in the same direction and each by at least 5\% (relative). Smaller or
-contradictory changes are reported as no measurable difference. Where a sequence has no devkit metric, we state that
-only one measure is available. Scene dynamics beyond the tests in (iv), and IMU fusion, are out of scope.
+contradictory changes are reported as no measurable difference. On the wheelchair, end-point drift takes the place
+of $t_\mathrm{rel}$; where a sequence has only one measure, we say so. Scene dynamics beyond the tests in (iv), and IMU fusion, are out of scope.
 
 \section{Method}\label{sec:method}
 Figure~\ref{fig:pipeline} gives an overview of the pipeline; this section follows it from calibration to the
 optional modules.
 
-\begin{figure}[!tb]
-\centering
-\includegraphics[width=\linewidth]{calibration_pair.jpg}
-\vspace{-0.55cm}
-\caption{Synchronised calibration frames with the ChArUco corners detected by MC-Calib.}\label{fig:calib}
-\end{figure}
 
 \subsection{Platform and calibration}\label{sec:calib}
 Two Intel RealSense colour cameras (640$\times$480, 15\,fps in operation) sit on a mast on the wheelchair
-(Fig.~\ref{fig:teaser}), about 0.42\,m apart, close to KITTI's 0.54\,m baseline. The cameras are not
+(Fig.~\ref{fig:teaser}), 0.42--0.44\,m apart, close to KITTI's 0.54\,m baseline. The cameras are not
 hardware-synchronised (offset about 23\,ms), so only pairs within 35\,ms are used. We calibrate the extrinsic with
-MC-Calib~\cite{mccalib} from a ChArUco board seen by both cameras (Fig.~\ref{fig:calib}), keeping the factory
+MC-Calib~\cite{mccalib} from a ChArUco board seen by both cameras, keeping the factory
 intrinsics fixed. Over 245 frames and 7{,}558 corners the reprojection error is 0.27\,px mean (0.32\,px RMS), within
 the 0.5\,px target of our proposal, and the baseline length is 0.419\,m. The mount is rigid within a session but not
 between sessions: it rotated by 8.7$^\circ$ and later by 3$^\circ$, which misaligned the rectified rows by
 20--50\,px. We therefore keep MC-Calib's metric baseline length and re-estimate the stereo rotation from still
 frames (SIFT matches, essential matrix, Sampson refinement; Sampson RMS 0.35\,px). The live node repeats this
 whenever the rows drift by more than 1.5\,px; in one session it reduced a 22\,px misalignment to 0.25\,px in 0.4\,s.
+For the recordings of Sec.~\ref{sec:wheelchair}, a new MC-Calib run (0.34\,px) gives a baseline of 0.4416\,m, but
+its relative rotation leaves the rectified rows 122\,px apart, although the cameras did not move after it. We keep
+its baseline and fit the rotation to still frames of the recording (Sampson RMS 0.28\,px, rows aligned to 0.3\,px).
+The camera-to-chair pose is fitted to the lidar odometry from 1\,s relative motions on run\_static\_1.
 
 \subsection{Stereo front ends}\label{sec:frontend}
 \textbf{Classical.} FAST corners~\cite{fast} are bucketed on a $12{\times}4$ grid and described with
@@ -321,12 +321,16 @@ odometry~\cite{dlio} are recorded as references, and each run writes its traject
 
 \section{Experimental setup}\label{sec:setup}
 \textbf{Data.} KITTI~00 (4{,}541 frames, 3.7\,km) and 07 (1{,}101 frames, busy streets)~\cite{kitti}, EuRoC
-MH\_01 (3{,}682 frames)~\cite{euroc}, and three wheelchair recordings (15.5, 3.9 and 7.4\,m paths) with wheel
-odometry as the reference. \textbf{Metrics.} ATE after SE(3) alignment without scale (stereo is metric, so a scale
+MH\_01 (3{,}682 frames)~\cite{euroc}, and two indoor wheelchair recordings: run\_static\_1 (a 17.5\,m loop with
+369$^\circ$ of turns; a person walks in front of the chair in 65\% of the frames) and run\_human\_long\_loop (a
+28\,m loop; a person in view in 37\% of the frames). The reference is DLIO lidar-inertial odometry~\cite{dlio},
+an independent sensor that does not slip in turns; on run\_static\_1 it agrees with wheel odometry on path length
+(17.46 vs.\ 17.21\,m). Of a first set of four recordings only run\_static\_1 kept its colour images (the recorder
+also stored depth streams and point clouds); the others were re-recorded with fewer topics. \textbf{Metrics.} ATE after SE(3) alignment without scale (stereo is metric, so a scale
 correction would hide scale error), frame-to-frame RPE, and the official KITTI devkit drift $t_\mathrm{rel}$ (\%)
-and $r_\mathrm{rel}$ ($^\circ$/100\,m) over 100--800\,m segments~\cite{kitti}. For the wheelchair, we anchor both
-paths at the first frame and report end-point difference as a percentage of path length (``drift'') and heading
-difference. \textbf{Code versions.} Rows~1--6 of Table~\ref{tab:ablation}, the depth priors and the dynamic-object
+and $r_\mathrm{rel}$ ($^\circ$/100\,m) over 100--800\,m segments~\cite{kitti}. On the wheelchair we report ATE
+against the lidar (SE(3)-aligned) and, with both paths anchored at the first frame, the end-point difference as a
+percentage of path length (``drift''). \textbf{Code versions.} Rows~1--6 of Table~\ref{tab:ablation}, the depth priors and the dynamic-object
 tests use one implementation (NumPy window BA). The GTSAM window BA, loop closure and confidence weighting were
 developed in a later branch, whose plain VO baseline differs slightly (row~7 vs.\ row~5); we compare each branch
 only with its own baseline. \textbf{Hardware.} A laptop with an RTX~3060 (6\,GB) and 16 CPU cores. Runs were often
@@ -399,18 +403,9 @@ step in the causal output.
 
 \textbf{Loop closure} detects 32 loops and lowers ATE from 5.55 to 1.79\,m ($-68\%$ relative to row~8) and
 $t_\mathrm{rel}$ from 1.16 to 0.86\%. With DINOv2 descriptors the result is 1.86\,m with 37 loops, which is not a
-measurable difference from the thumbnail descriptor (Fig.~\ref{fig:final}). KITTI~00 revisits places often, so this
+measurable difference from the thumbnail descriptor (Appendix Fig.~\ref{fig:final}). KITTI~00 revisits places often, so this
 is a favourable case for loop closure.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{kitti_00_trajectories.png}
-\vspace{-0.6cm}
-\caption{KITTI~00 trajectories of the later-branch runs (SE(3)-aligned). \texttt{sparse\_*}: classical front end;
-\texttt{splg\_*}: hybrid SuperPoint+LightGlue front end; \texttt{\_ba}: window BA; \texttt{\_loop}: loop closure
-(\texttt{\_thumb}: thumbnail descriptor, else DINOv2). VO without BA drifts on the left loop; BA plus loop closure
-stays on the ground truth.}\label{fig:final}
-\end{figure}
 
 \subsection{Front ends under one back end}\label{sec:frontends}
 \begin{figure*}[t]
@@ -422,11 +417,11 @@ sparse pipeline with BA in green, on KITTI~00 (4{,}541 frames) and EuRoC MH\_01 
 front ends double the inliers and lower per-frame error, but their translational drift stays above SIFT's.}\label{fig:frontends}
 \end{figure*}
 
-Figure~\ref{fig:frontends} and Appendix Fig.~\ref{fig:matches} compare the front ends. SuperPoint+LightGlue and
+Figure~\ref{fig:frontends} compares the front ends. SuperPoint+LightGlue and
 ALIKED+LightGlue find about twice ORB's PnP inliers (493 and 502 vs.\ 252) and lower the per-frame error
 (3.2 and 2.9\,cm vs.\ 4.9\,cm). They also lower rotational drift relative to ORB (0.66 and
 0.58 vs.\ 0.79$^\circ$/100\,m), but their translational drift (1.80 and 1.62\%) is within 7\% of ORB's (1.73\%) and
-above SIFT's (1.41\%, 0.52$^\circ$/100\,m). Doubling the inliers therefore does not bring drift below that of the
+above SIFT's (1.41\%, 0.52$^\circ$/100\,m). Their ATE is also higher (16.54 and 13.14\,m vs.\ 8.97\,m). Doubling the inliers therefore does not bring drift below that of the
 best classical matcher. With SGBM depth and PnP fixed, the matches are no longer the limiting factor. MASt3R matches on
 a 512$\times$160 rescaled image, so its matches are only about $\pm$1.2\,px accurate at KITTI resolution, and it
 drifts most (2.22\%, 0.91$^\circ$/100\,m) despite never losing track. The learned front ends take 4--5$\times$
@@ -504,68 +499,94 @@ without devkit numbers for them we do not claim a difference. The answer to ques
 therefore negative: the existing outlier rejection already handles the few moving points, and class-based masking
 removes useful static structure. The gate removes isolated points rather than whole objects
 (Fig.~\ref{fig:dynex}), so it does not have this failure mode, but these sequences contain too little motion to show
-a benefit.
+a benefit on KITTI.
 
 \subsection{Wheelchair recordings and real time}\label{sec:wheelchair}
 \begin{table}[t]
 \centering\footnotesize\setlength{\tabcolsep}{3pt}
-\caption{Classical (C) vs.\ hybrid learned (L) front end in the live configuration (NumPy window BA), run offline
-on recorded data: frames lost [\%], fps, ATE [m], end-point drift [\% of path] and heading error [$^\circ$].
-Wheelchair references are wheel odometry; KITTI~00 uses ground truth (the run uses the live-node settings, so ATE
-differs slightly from Table~\ref{tab:ablation}).}\label{tab:wheelchair}
-\begin{tabular}{llrrrrr}
+\caption{Wheelchair recordings against DLIO lidar-inertial odometry, window BA on, processed on the laptop: frames
+lost [\%], ATE [m], end-point drift [\% of path] and speed [fps] on run\_static\_1 (17.5\,m), and ATE [m] on
+run\_human\_long\_loop (28\,m). ``+ dyn.'': people mask and geometric gate. One run per cell.}\label{tab:wheelchair}
+\begin{tabular}{lrrrrr}
 \toprule
-Sequence (path) & & Lost & fps & ATE & Drift & Head.\\
+& \multicolumn{4}{c}{run\_static\_1} & long loop\\
+Variant & Lost & ATE & Drift & fps & ATE\\
 \midrule
-\multirow{2}{*}{run\_01 (15.5\,m)} & C & 2.7 & 25.4 & 0.28 & 9.8 & 18.9\\
- & L & 5.0 & 11.8 & 0.29 & 8.5 & 15.8\\
-\multirow{2}{*}{small\_01 (3.9\,m)} & C & 9.0 & 24.9 & 0.03 & 4.4 & 6.6\\
- & L & 9.3 & 8.4 & 0.03 & 5.2 & 6.5\\
-\multirow{2}{*}{small\_02 (7.4\,m)} & C & 3.4 & 22.8 & 0.05 & 3.7 & 0.3\\
- & L & 8.2 & 12.8 & 0.07 & 45.4 & 42.5\\
-\multirow{2}{*}{KITTI 00 (3.7\,km)} & C & 0 & 12.6 & 6.63 & 0.16 & 2.9\\
- & L & 0 & 7.1 & 7.57 & 0.29 & 4.6\\
+Classical & 2.7 & \textbf{0.27} & \textbf{4.8} & \textbf{23.5} & \textbf{0.46}\\
+Classical + dyn. & 2.9 & 0.99 & 18.5 & 18.2 & 0.65\\
+Learned & 5.3 & 2.44 & 44.7 & 8.4 & 0.79\\
+Learned + dyn. & 6.0 & 2.51 & 46.3 & 7.7 & 0.58\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:wheelchair} answers question (v). The classical front end with window BA runs at 22.8--25.4\,fps on
-640$\times$480 frames, above the 15\,fps camera rate, so it is real time on the laptop. The learned one runs at
-8.4--12.8\,fps, below the camera rate. On run\_01 and small\_01 the two agree with wheel odometry to the same degree
-(ATE within 0.03\,m of each other). There, the learned front end has the lower per-frame error against wheel
-odometry (1.8 vs.\ 5.4\,mm and 1.2 vs.\ 2.5\,mm) and a path-length ratio closer to 1 (1.030 vs.\ 1.080 and 1.015
-vs.\ 1.053). On small\_02 it loses its heading ($42.5^\circ$ vs.\ $0.3^\circ$). Tracking is lost on 2.7--9.3\% of
-wheelchair frames versus none on KITTI; these indoor runs contain low-texture walls and frames where the chair turns
-in place. All wheelchair numbers measure \emph{agreement} with wheel odometry, which itself slips during turns. By
-the triangle inequality, the VO's true error is at most its disagreement plus the reference's own error, so the
-9.8\% drift on run\_01 is neither an upper nor a lower bound on the VO error by itself. Without the online
-self-calibration of Sec.~\ref{sec:calib} nothing tracks after the mount rotates, because the rectified rows are then
-20--50\,px apart.
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{wheelchair_demo.jpg}
+\vspace{-0.2cm}
+\caption{run\_human\_long\_loop, a 28\,m indoor loop with a person in view in 37\% of the frames. Left: four frames
+with people walking past (sparse pipeline, people mask and geometric gate). Red tint: people mask; green: tracks
+kept; red $\times$: tracks dropped because a person walked onto them. No feature is started inside the mask, so only
+1--9 tracks per frame need dropping. Right: the four variants of Table~\ref{tab:wheelchair} and wheel odometry,
+SE(3)-aligned to the lidar odometry.}\label{fig:wcdemo}
+\end{figure}
+
+\textbf{Real time and scale (question v).} The classical front end with window BA processes run\_static\_1 at
+23.5\,fps (22.8--25.4\,fps on earlier recordings), above the 15\,fps camera rate; the learned one runs at
+7.7--8.4\,fps, below it (Table~\ref{tab:wheelchair}). The metric scale holds: on the straight stretches of
+run\_static\_1, VO and lidar distances agree within 0--2\%, and turn angles within 1$^\circ$ (for example
+$-91.1^\circ$ vs.\ $-90.4^\circ$), which also confirms the MC-Calib baseline. Its errors arise in turns and at $t\approx92$\,s, when a
+person covers 87\% of the image. Because the camera-to-chair pose was fitted on
+run\_static\_1 (Sec.~\ref{sec:calib}), that recording is not fully independent of the calibration;
+run\_human\_long\_loop is.
+
+\textbf{The learned front end fails in turns.} It tracks about 54 points per frame against about 200 for the
+classical one: SuperPoint finds only 150--550 keypoints in these low-texture rooms, and KLT sub-pixel refinement
+rejects about 45\% of the LightGlue matches. With so few points, 1--3$^\circ$ of rotation between frames already
+fails in 43\% of cases (classical: 7\%). A lower keypoint threshold and keeping a match when its refinement fails
+raise the tracked points from 54 to 101 and cut failed frames from 109 to 49 (ATE 3.70$\to$2.44\,m), but the learned
+front end stays far behind (2.44 vs.\ 0.27\,m ATE). Under simulated degradation it kept more tracks than the classical front
+end (Sec.~\ref{sec:frontends}); in these textureless rooms it keeps fewer.
+
+\textbf{Dynamic filtering with people (question iv).} Indoors, SegFormer labels chair and table legs as vehicles;
+masking all its movable classes made the classical VO three times worse, so on the wheelchair we mask people only and
+drop mask blobs under 600\,px. The geometric gate alone is neutral on run\_static\_1 (ATE 0.269 vs.\ 0.27\,m). Gate
+plus mask makes the classical VO worse on both recordings: ATE 0.27$\to$0.99\,m and drift 4.8$\to$18.5\% on
+run\_static\_1, and ATE 0.46$\to$0.65\,m on run\_human\_long\_loop (one measure only). For the learned front end it
+makes no measurable difference on run\_static\_1 (2.44 vs.\ 2.51\,m, 44.7 vs.\ 46.3\%) and lowers ATE from 0.79 to
+0.58\,m on run\_human\_long\_loop. The mask removes the person correctly (Fig.~\ref{fig:wcdemo}), but on
+run\_static\_1 both runs lose track where the walls lack texture and where the person fills the view, and the
+masked run recovers worse: with a person covering most of the image, masking only decides which of the few
+remaining points are used.
+
+\textbf{Calibration matters more than the front end here.} With the uncorrected MC-Calib rotation of the second
+session (rows 122\,px apart) the classical VO tracks 0 points; with the rotation fitted to the images, 223.
 
 \FloatBarrier
 \section{Conclusion}\label{sec:conclusion}
-We built a rigid-rig, covariance-weighted stereo VO in which each component can be tested in isolation, and used it
-to answer five questions. (i)~Most of the drift on KITTI~00 is removed by the back end, and the largest single step
-is keeping landmarks across frames rather than re-triangulating them. A causal window BA brings devkit drift to
-1.18\%, and loop closure brings ATE over 3.7\,km to 1.8\,m. Our weighted LM improves on OpenCV's refinement, but our
-experiments do not separate the right-image row from the weighting. (ii)~Learned and dense matchers add inliers but
-do not reduce translational drift below SIFT's on clean images; their value is in keeping track under darkness, blur
-and fast motion, at 4--5$\times$ the runtime. (iii)~Gated monocular depth priors make results worse on both KITTI and EuRoC: on
-KITTI the network is least reliable exactly where stereo is weak, and on EuRoC its scale is unstable. (iv)~On KITTI, semantic masking removes useful static
-structure, and the existing outlier rejection already handles the few moving points. (v)~The classical system runs
-in real time on the wheelchair, with online self-calibration compensating a mount that moves between sessions.
+We built a rigid-rig, covariance-weighted stereo VO in which each component can be tested in isolation. (i)~The back
+end removes most of the drift, and keeping landmarks across frames is its largest single step; window BA brings
+KITTI~00 to 1.18\% drift and loop closure to 1.8\,m ATE over 3.7\,km. The share of the right-image row in our LM's
+gain remains untested. (ii)~Learned matchers add inliers but not accuracy on clean images; they help under simulated
+darkness, blur and fast motion, but fail in turns in the textureless rooms of the wheelchair. (iii)~Gated monocular
+depth priors make a stereo BA worse on KITTI and EuRoC. (iv)~Masking movable classes removes useful static
+structure on KITTI; masking people indoors made the classical VO worse on both wheelchair recordings. (v)~The
+classical system runs in real time on the wheelchair and keeps metric scale within 2\% of lidar odometry.
 
 \section{Limitations and future work}\label{sec:limitations}
 \emph{This section contains discussion only.} \textbf{Evaluation scope.} Our conclusions rest on one KITTI sequence
-studied in depth, one further KITTI sequence, one EuRoC sequence and three short indoor wheelchair runs. Single
+studied in depth, one further KITTI sequence, one EuRoC sequence and two indoor wheelchair recordings. Single
 deterministic runs give no confidence intervals, and our 5\% evidence rule is a reporting convention, not a
 statistical test; runtime was measured on a shared machine. KITTI~00--10, all EuRoC sequences and repeated runs with
 different RANSAC seeds would make every comparison stronger. \textbf{The rig coupling itself.} Separating the
 right-image row from covariance weighting needs the same LM run with the right row disabled and with unit weights,
 and the comparison of per-camera, loosely averaged and rigidly coupled back ends planned in our proposal remains to
-be run in full. \textbf{References on the wheelchair.} Wheel odometry slips in turns and the cameras are not
-hardware-synchronised. A motion-capture or lidar-based reference with hardware-triggered cameras would allow
-accuracy rather than agreement to be measured. \textbf{Loop closure} was evaluated only on KITTI~00, which revisits
+be run in full. \textbf{The wheelchair evaluation} rests on two recordings and one run per variant. Lidar-inertial odometry is a
+reference, not ground truth, and the camera-to-chair pose was fitted on one of the two recordings. The cameras are not
+hardware-synchronised, and the second MC-Calib rotation disagrees with the images for a reason we have not found;
+its input (simultaneous frames, board seen by both cameras, camera order) should be checked. More recordings with
+people, motion capture and triggered cameras would allow firm conclusions. When a person fills the view, the VO
+should detect it and hold the pose rather than track the few remaining points. \textbf{Loop closure} was evaluated only on KITTI~00, which revisits
 places often; its false-positive behaviour in repetitive indoor scenes is untested, and its code is not yet merged
 with the depth-prior and dynamic-object modules. \textbf{Dynamic scenes.} Sequences with dense traffic or crowds,
 or synthetic data with moving objects and ground truth (Virtual KITTI~2~\cite{vkitti2}), are needed to test the
@@ -629,10 +650,12 @@ deployment on the Jetson.
 \section{Additional figures}
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.53\linewidth]{matches_kitti_00.pdf}
+\includegraphics[width=0.42\linewidth]{kitti_00_trajectories.png}
 \vspace{-0.3cm}
-\caption{One KITTI~00 pair (frames 300$\to$303) matched by every front end at native resolution with a 2000-keypoint
-budget. Green: consistent with one essential matrix (1\,px); red: outliers.}\label{fig:matches}
+\caption{KITTI~00 trajectories of the later-branch runs (SE(3)-aligned). \texttt{sparse\_*}: classical front end;
+\texttt{splg\_*}: hybrid SuperPoint+LightGlue front end; \texttt{\_ba}: window BA; \texttt{\_loop}: loop closure
+(\texttt{\_thumb}: thumbnail descriptor, else DINOv2). VO without BA drifts on the left loop; BA plus loop closure
+stays on the ground truth.}\label{fig:final}
 \end{figure}
 
 \begin{figure}[H]
