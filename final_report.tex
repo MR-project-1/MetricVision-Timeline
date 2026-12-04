@@ -40,28 +40,29 @@
 \maketitle
 
 \begin{abstract}
-We present MetricVision, a stereo visual odometry (VO) system built from scratch for a powered wheelchair with two
+We present MetricVision, a stereo visual odometry (VO) system built for an autonomous wheelchair with two
 rigidly mounted RealSense cameras, evaluated on KITTI, EuRoC and our own recordings. Its back end treats the stereo
 rig as one rigid body: a single pose per frame explains observations in both cameras through a 3-D residual
 $(u_L, v_L, u_R)$, weighted by first-order triangulation covariance and optimised with an analytic-Jacobian
 Levenberg--Marquardt (LM). Per-track landmarks are fused by inverse covariance and refined in a sliding-window
 bundle adjustment (BA). A loop-closure stage adds place recognition and a pose graph. Two components are new: a
-stereo adaptation of RoMeO-style \emph{gated monocular metric depth priors}, which enter the BA only after
-per-keyframe scale alignment to stereo and only where stereo is weak, and a class-agnostic \emph{geometric
-dynamic/occlusion gate} on the fused landmarks, combined with semantic masking of movable objects. We also benchmark
+stereo adaptation of RoMeO style gated monocular metric depth priors, which enter the BA only after
+per keyframe scale alignment to stereo and only where stereo is weak, and a class-agnostic geometric
+dynamic or occlusion gate on the fused landmarks, combined with semantic masking of movable objects. We also benchmark
 five front ends (ORB, SIFT, SuperPoint+LightGlue, ALIKED+LightGlue, MASt3R) under one fixed back end, and a hybrid
 learned front end under simulated degradations. On KITTI~00 (3.7\,km), the
-back-end components reduce ATE from 29.7\,m to 6.3\,m without loop closure (devkit drift 2.65\% $\to$ 1.18\%), and
+backend components reduce ATE from 29.7\,m to 6.3\,m without loop closure (devkit drift 2.65\% $\to$ 1.18\%), and
 loop closure reduces it to 1.8\,m. Learned front ends add matches but not accuracy on clean images, yet keep
 tracking where the classical one fails under darkness, blur and fast motion. The classical system runs in real
-time on the wheelchair (23--25\,fps on 640$\times$480 recordings) as a ROS~2 node with online stereo self-calibration.
-\end{abstract}
+time on the wheelchair (23--25\,fps on 640$\times$480 recordings) as a ROS~2 node.
+\end{abstract}\
+
 \section{Introduction}
-A calibrated stereo rig observes metric depth in every frame, which makes stereo VO the natural ego-motion sensor
-for an indoor--outdoor mobile robot without GPS. Most pipelines still couple the two images loosely: the second
-camera serves only to triangulate depth, or each view is tracked separately. Our project starts from the physical
+A calibrated stereo rig observes metric depth in every frame, which makes stereo VO the natural ego motion sensor
+for an indoor mobile robot without GPS. Most pipelines still couple the two images loosely that is the second
+camera serves only to triangulate depth, and the first one where each view is tracked separately. Our project starts from the physical
 fact that the cameras are bolted together and asks three questions: (i)~how much drift a rigid-rig,
-uncertainty-weighted formulation removes; (ii)~whether learned feature matchers improve a fixed metric back end;
+uncertainty weighted formulation removes; (ii)~whether learned feature matchers improve a fixed metric back end
 and (iii)~what it takes to run the system live on our wheelchair. Our contributions are:
 \begin{figure}[t]
 \centering
@@ -73,19 +74,15 @@ the live VO view on a wheelchair recording, with tracked features coloured by de
 same rectified row, the top-down path against wheel odometry, and per-frame statistics.}\label{fig:teaser}
 \end{figure}
 \begin{itemize}
-  \item a from-scratch stereo VO with a rigid-rig 3-D stereo residual, covariance whitening, analytic Jacobians
-  verified against finite differences, inverse-covariance landmark fusion, sliding-window BA (NumPy and GTSAM) and
+  \item a stereo VO from ground up with a rigid-rig 3-D stereo residual, covariance whitening, analytic Jacobians
+  checked against finite differences, inverse covariance landmark fusion, sliding window BA (GTSAM) and
   loop closure (Sec.~\ref{sec:method});
-  \item a controlled benchmark of classical, learned and dense front ends under one back end with fixed thresholds,
-  plus a robustness study under simulated degradations (Sec.~\ref{sec:frontends});
-  \item two new modules and their evaluation (Secs.~\ref{sec:priorsmethod}, \ref{sec:priors}): (a)~gated monocular
-  metric depth priors in a \emph{stereo} window BA, with a five-stage gate (stereo scale alignment, $3\sigma$
-  consistency, weak-stereo only, one prior per landmark, trust region); (b)~a class-agnostic geometric gate that drops
-  moving or occluded points by a Mahalanobis test against their fused landmark, combined with SegFormer semantic
-  masking. On these data neither improves a wide-baseline rig over BA alone, and we show why, qualitatively and
-  quantitatively;
-  \item a ROS~2 implementation on a wheelchair with two RealSense cameras, MC-Calib calibration and online
-  stereo self-calibration, evaluated on recorded runs against wheel odometry (Sec.~\ref{sec:wheelchair}).
+  \item a controlled comparison of classical, learned and dense front ends under one back end with identical
+  thresholds, and a robustness study under simulated image degradations (Sec.~\ref{sec:frontends});
+  \item an adaptation of RoMeO-style gated monocular depth priors (Secs.~\ref{sec:priorsmethod}, \ref{sec:priors}) to a stereo window BA, and 
+  an evaluation of semantic masking against a class agnostic consistency test for moving and occluded points,
+  with an analysis of why neither helps on these data.
+  \item a ROS~2 implementation on a wheelchair with two RealSense cameras, MC-Calib calibration, evaluated on recorded runs against wheel odometry (Sec.~\ref{sec:wheelchair}).
 \end{itemize}
 
 \begin{figure*}[t]
@@ -108,22 +105,32 @@ bucketing and circular matching, which we adopt. SOFT~\cite{soft} showed that ca
 frame-to-frame stereo VO competitive, and Badino et al.~\cite{badino} that integrating each feature over its
 history reduces drift, which motivates our landmark fusion. ORB-SLAM2/3~\cite{orbslam2,orbslam3} add keyframe BA
 and loop closure. ORB-SLAM2's stereo residual $(u_L, v_L, u_R)$ is the form we arrive at in Sec.~\ref{sec:lm}.
+
 \textbf{Rigid multi-camera estimation.} Pless~\cite{pless} models a rigid camera set as one generalised camera,
-and Kneip et al.~\cite{npnp} solve its absolute pose. \textbf{Uncertainty.} Matthies and Shafer~\cite{matthies}
+and Kneip et al.~\cite{npnp} solve its absolute pose. 
+
+\textbf{Uncertainty.} Matthies and Shafer~\cite{matthies}
 showed that stereo error is anisotropic ($\sigma_Z \propto Z^2$) and that covariance weighting improves motion
-estimates. \textbf{Optimisation.} We use LM~\cite{levenberg,marquardt} on $SE(3)$ with Lie-algebra
+estimates. 
+
+\textbf{Optimisation.} We use LM~\cite{levenberg,marquardt} on $SE(3)$ with Lie-algebra
 increments~\cite{barfoot,sola}, BA~\cite{triggs} and factor graphs (GTSAM~\cite{gtsam}).
+
 \textbf{Learned matching.} SuperPoint~\cite{superpoint}, ALIKED~\cite{aliked} and LightGlue~\cite{lightglue}
 replace hand-crafted features. MASt3R~\cite{mast3r} predicts dense matches from a pair. Kornia~\cite{kornia} and
-the official LightGlue code provide implementations. \textbf{Monocular depth priors.} RoMeO~\cite{romeo} gates
+the official LightGlue code provide implementations. 
+
+\textbf{Monocular depth priors.} RoMeO~\cite{romeo} gates
 monocular (Depth Anything~\cite{dav2}) and MVS depth priors inside a learned monocular VO. We test the idea on a
-stereo rig. \textbf{Place recognition.} DBoW2~\cite{dbow2} and learned global descriptors such as
+stereo rig. 
+
+\textbf{Place recognition.} DBoW2~\cite{dbow2} and learned global descriptors such as
 DINOv2~\cite{dinov2} detect revisits for loop closure.
 
 \section{Problem statement}\label{sec:problem}
-Given time-synchronised rectified stereo images $\{(I^L_k, I^R_k)\}_{k=0}^{N}$ from a rig with shared intrinsics
+Given rectified stereo images $\{(I^L_k, I^R_k)\}_{k=0}^{N}$ from a rig with shared intrinsics
 $\mathbf K=(f_x,f_y,c_x,c_y)$ and baseline $\mathbf b=(B,0,0)^\top$ known from calibration, estimate the
-left-camera poses $\T_{W,k}\in SE(3)$ causally (from images $0..k$), at metric scale, and in real time on the robot.
+left camera poses $\T_{W,k}\in SE(3)$ causally (from images $0..k$), at metric scale, and in real time on the robot.
 Each frame has one unknown $\T_{k,W}$. A landmark $\mathbf P_j$ with covariance $\Sigma_j$ projects into both
 cameras, and the pose solves
 \begin{equation}
@@ -153,27 +160,27 @@ MC-Calib~\cite{mccalib} from a ChArUco board seen by both cameras (Fig.~\ref{fig
 intrinsics fixed. Figure~\ref{fig:pipeline} gives an overview of the VO pipeline built on top. Over 245
 frames and 7{,}558 corners the reprojection error is 0.27\,px mean (0.32\,px RMS), within the 0.5\,px target of
 our proposal, and the baseline length is 0.419\,m. The mount turned out not to be rigid between sessions (it rotated
-by 8.7$^\circ$ and later 3$^\circ$), which misaligned the rectified rows by 20--50\,px. We therefore keep
-MC-Calib's metric baseline length and re-estimate the stereo rotation from still frames (SIFT matches, essential
-matrix, Sampson refinement; Sampson RMS 0.35\,px). The live node repeats this online whenever rows drift by more
-than 1.5\,px, reducing a 22\,px misalignment to 0.25\,px in 0.4\,s.
+by 8.7$^\circ$ and later 3$^\circ$), which misaligned the rectified rows by 20--50\,px.
 
 \subsection{Stereo front ends}\label{sec:frontend}
+
 \textbf{Classical.} FAST corners~\cite{fast} are bucketed on a $12{\times}4$ grid and described with
 ORB~\cite{orb}. Left--right matching is restricted to an epipolar band ($|v_R-v_L|\le1.5$\,px,
-$d\in[1,160]$\,px) with ratio and mutual checks. Right positions are refined to sub-pixel by single-level
+$d\in[1,160]$\,px) with ratio and mutual checks. Right positions are refined to sub pixel by single level
 KLT~\cite{lk,bouguet}. Tracks are followed with pyramidal KLT around the circle
 $L_{k-1}\!\to\!L_k\!\to\!R_k\!\to\!R_{k-1}$ and kept only if the circle closes within 1\,px~\cite{stereoscan}. The
-temporal step is seeded by projecting each landmark with a constant-velocity prediction.
-\textbf{Hybrid learned.} SuperPoint+LightGlue matches left$\leftrightarrow$right and previous$\leftrightarrow$current.
-The rig then filters the network's proposals: stereo matches must satisfy the epipolar band, temporal matches must
-land near the constant-velocity prediction (replacing the circular check), and positions are refined to sub-pixel
-with KLT, since SuperPoint keypoints are pixel-accurate only. Each track carries its LightGlue confidence.
-\textbf{Pairwise front ends for the benchmark.} ORB, SIFT~\cite{sift}, SuperPoint+LightGlue, ALIKED+LightGlue
-(official LightGlue code) and MASt3R (2D matches only) match each frame against a keyframe whose depth comes from
-SGBM~\cite{sgbm}. Resolution, keypoint budget (2000) and every back-end threshold are identical across them.
+temporal step is seeded by projecting each landmark with a constant velocity prediction.
 
-\subsection{Triangulation and rigid-rig LM}\label{sec:lm}
+\textbf{Hybrid learned.} SuperPoint + LightGlue matches left$\leftrightarrow$right and previous$\leftrightarrow$current.
+The rig then filters the network's proposals that is stereo matches must satisfy the epipolar band, temporal matches must
+land near the constant velocity prediction (replacing the circular check), and positions are refined to sub pixel
+with KLT, since SuperPoint keypoints are pixel accurate only. Each track carries its LightGlue confidence.
+
+\textbf{Pairwise front ends for the benchmark.} ORB, SIFT~\cite{sift}, SuperPoint + LightGlue, ALIKED + LightGlue
+(official LightGlue code) and MASt3R (2D matches only) match each frame against a keyframe whose depth comes from
+SGBM~\cite{sgbm}. Resolution, keypoint budget (2000) and every backend threshold are identical across them.
+
+\subsection{Triangulation and rigid rig LM}\label{sec:lm}
 For $d=u_L-u_R$: $Z=f_xB/d$, $X=(u_L-c_x)Z/f_x$ and $Y=(v_L-c_y)Z/f_y$. Pixel noise $\sigma=0.5$\,px on
 $(u_L,v_L,u_R)$ propagates to $\Sigma_P=\sigma^2JJ^\top$, so $\sigma_Z=\sqrt2\sigma Z^2/(f_xB)$. A unit test
 matches $\Sigma_P$ against $2\times10^5$ Monte Carlo samples to within 10\%. PnP+RANSAC~\cite{ransac,epnp}
@@ -181,28 +188,28 @@ initialises $\T$, and LM then minimises Eq.~\eqref{eq:problem} with the left upd
 analytic Jacobians $\partial\mathbf p/\partial\boldsymbol\delta=[\mathbf I\,|\,-[\mathbf p]_\times]$ and
 $\partial\pi/\partial\mathbf p$. These agree with central finite differences to $10^{-4}$. Residuals are whitened by
 $(\partial\mathbf r/\partial\mathbf P)\Sigma_j(\partial\mathbf r/\partial\mathbf P)^\top+\sigma_{px}^2\mathbf I$,
-so distant landmarks are down-weighted smoothly. We use a 3-D residual: $v_R$ carries no depth in a rectified rig,
-and a 4-D version that included it raised the per-frame rotation error on EuRoC from $0.010^\circ$ to
+so distant landmarks are down weighted smoothly. We use a 3-D residual: $v_R$ carries no depth in a rectified rig,
+and a 4-D version that included it raised the per frame rotation error on EuRoC from $0.010^\circ$ to
 $0.014^\circ$.
 
-\subsection{Landmark fusion and sliding-window BA}\label{sec:ba}
-Frame-to-frame re-triangulation chains each frame's error into the trajectory. On KITTI~00 it accumulated a yaw
+\subsection{Landmark fusion and sliding window BA}\label{sec:ba}
+Frame to frame re-triangulation chains each frame's error into the trajectory. On KITTI~00 it accumulated a yaw
 bias of $-0.0073^\circ$/frame ($-33^\circ$ in total). Following~\cite{badino}, each track keeps a world landmark
 that is fused with every re-observation in information form,
 $\Sigma\leftarrow(\Sigma^{-1}+\Sigma'^{-1})^{-1}$, $\mathbf P\leftarrow\Sigma(\Sigma^{-1}\mathbf P+\Sigma'^{-1}\mathbf P')$.
-Every third frame becomes a keyframe. A 5-keyframe sliding window jointly refines poses and landmarks with the
-residual of Eq.~\eqref{eq:problem}, Huber loss, Schur-complement LM and the oldest keyframe fixed. The refined
+Every third frame becomes a keyframe. A 5 keyframe sliding window jointly refines poses and landmarks with the
+residual of Eq.~\eqref{eq:problem}, Huber loss, Schur complement LM and the oldest keyframe fixed. The refined
 landmarks replace the tracking anchors, and the output stays causal. The final system also implements the window in
 GTSAM~\cite{gtsam} with stereo factors on the same $(u_L,v_L,u_R)$ measurement, a Huber noise model, and either a
 fixed oldest keyframe or a prior from its previous marginal covariance.
 
 \subsection{Loop closure}\label{sec:loop}
-Keyframes are described by a global image descriptor, either DINOv2~\cite{dinov2} features or down-sampled
+Keyframes are described by a global image descriptor, either DINOv2~\cite{dinov2} features or down sampled
 thumbnails. Candidate revisits are verified geometrically with the stereo front end and PnP. Accepted loops add
-relative-pose constraints to a GTSAM pose graph, which redistributes the accumulated drift over the trajectory.
+relative pose constraints to a GTSAM pose graph, which redistributes the accumulated drift over the trajectory.
 % TODO(team): add keyframe selection, candidate thresholds and the verification test of the final loop-closure code.
 
-\subsection{Gated monocular depth priors (new)}\label{sec:priorsmethod}
+\subsection{Gated monocular depth priors }\label{sec:priorsmethod}
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.6\textwidth]{poc_depth_kitti_00.pdf}\\[0.05cm]
@@ -238,17 +245,27 @@ r^{\text{prior}}_{kj}=\big(z(\T_{k,W}\mathbf P_j)-s_k D_k(\mathbf u_{kj})\big)/\
 \end{gathered}
 \label{eq:prior}
 \end{equation}
-under the same Huber loss as the stereo factors, only if it passes five gates. \textbf{(1)~Scale alignment:}
+under the same Huber loss as the stereo factors, only if it passes five gates. 
+
+\textbf{(1)~Scale alignment:}
 $s_k$ is the median ratio $Z_\text{stereo}/D_k$ over landmarks with precise stereo ($\sigma_Z/Z<3\%$, at least
 20), so stereo fixes the metric scale and the network contributes only relative depth; without such landmarks the
-keyframe gets no priors. \textbf{(2)~Consistency:} $|Z_\text{stereo}-s_kD_k|<3\sqrt{\sigma_Z^2+(0.1Z_\text{stereo})^2}$,
-with the tolerance set from the stereo depth so that a wrong prior cannot widen its own gate. \textbf{(3)~Weak stereo
-only:} $\sigma_Z/Z>5\%$; near landmarks keep pure stereo. \textbf{(4)~One prior per landmark per window}, from
-the newest keyframe, because network errors are strongly correlated across nearby keyframes. \textbf{(5)~Trust
+keyframe gets no priors. 
+
+\textbf{(2)~Consistency:} $|Z_\text{stereo}-s_kD_k|<3\sqrt{\sigma_Z^2+(0.1Z_\text{stereo})^2}$,
+with the tolerance set from the stereo depth so that a wrong prior cannot widen its own gate. 
+
+\textbf{(3)~Weak stereo
+only:} $\sigma_Z/Z>5\%$; near landmarks keep pure stereo. 
+
+\textbf{(4)~One prior per landmark per window}, from
+the newest keyframe, because network errors are strongly correlated across nearby keyframes. 
+
+\textbf{(5)~Trust
 region:} a BA update that moves the newest keyframe more than 0.5\,m or $2^\circ$ from tracking is rejected.
 Figure~\ref{fig:priorgate} shows the network depth and the gate on a KITTI frame.
 
-\subsection{Dynamic and occluded points (new)}\label{sec:dynmethod}
+\subsection{Dynamic and occluded points }\label{sec:dynmethod}
 \textbf{Geometric gate.} Fused landmarks (Sec.~\ref{sec:ba}) carry a covariance $\Sigma_j$, so every new stereo
 triangulation $\mathbf P'_j$ (in the world frame, with covariance $\Sigma'_j$, after the pose is estimated) can be
 tested against the landmark before it is fused:
@@ -261,14 +278,15 @@ d_j^2=(\mathbf P'_j-\mathbf P_j)^\top(\Sigma_j+\Sigma'_j)^{-1}(\mathbf P'_j-\mat
 \end{equation}
 A point on a moving object, or a track that has slid onto a different surface at an occlusion boundary, moves
 relative to its landmark and is dropped. The test needs no classes, adapts its tolerance to depth through the
-covariances, and costs one $3\times3$ inverse per track. \textbf{Semantic mask.} SegFormer-B0~\cite{segformer}
+covariances, and costs one $3\times3$ inverse per track. 
+
+\textbf{Semantic mask.} SegFormer-B0~\cite{segformer}
 trained on Cityscapes~\cite{cityscapes} labels people, riders and vehicles (dilated by 8\,px). Tracks that land on
 the mask are dropped and no new features are detected there. Figure~\ref{fig:dynex} shows both modules at work.
 
 \subsection{Real-time system}\label{sec:ros}
 The VO runs as a ROS~2~\cite{ros2} node on the wheelchair laptop and publishes odometry, paths, landmarks and a
-debug image. Both front ends run on the same frames. Wheel odometry and DLIO lidar-inertial
-odometry~\cite{dlio} serve as references, and each run writes its trajectories, plots and an HTML report.
+debug image. Both front ends run on the same frames. Wheel odometry serve as reference, and each run writes its trajectories, plots a report.
 
 \section{Experimental setup}\label{sec:setup}
 \textbf{Data.} KITTI~00 (4{,}541 frames, 3.7\,km) and 07 (1{,}101 frames, busy streets)~\cite{kitti}, EuRoC MH\_01
@@ -286,7 +304,7 @@ Table~\ref{tab:ablation} adds the back-end components one at a time with the cla
 
 \begin{table}[t]
 \centering\footnotesize\setlength{\tabcolsep}{3pt}
-\caption{Back-end ablation, classical front end, KITTI~00: ATE [m], devkit $t_\mathrm{rel}$ [\%] and
+\caption{Backend ablation, classical front end, KITTI~00: ATE [m], devkit $t_\mathrm{rel}$ [\%] and
 $r_\mathrm{rel}$ [$^\circ$/100\,m], 1-frame RPE [cm]. Rows~1--6 share one implementation; rows~7--9 are the
 final-phase code (GTSAM window BA, loop closure), whose baseline (row~7) differs slightly from row~5.}\label{tab:ablation}
 \begin{tabular}{lrrrr}
@@ -319,15 +337,19 @@ anchoring (rows~3--5) removes most of the frame-to-frame drift; window BA (row~6
 
 \textbf{Landmark fusion is the largest single gain} (rows~2$\to$5: ATE $-56\%$, $t_\mathrm{rel}$
 $2.30\to1.39\%$). It removes the yaw bias that frame-to-frame tracking accumulates (Sec.~\ref{sec:ba}).
-\textbf{The rig LM beats OpenCV's monocular LM in every pairing} on KITTI: in the dense pipeline
+
+\textbf{Rig LM versus OpenCV’s LM} on KITTI: in the dense pipeline
 (10.95$\to$8.97\,m), frame-to-frame (30.0$\to$23.7\,m) and fused (11.5$\to$10.4\,m). On EuRoC the effect is mixed
 (fused 10.8$\to$5.2\,cm, frame-to-frame 7.4$\to$8.4\,cm), within the centimetre range of that sequence.
+
 \textbf{Windowed BA} reduces ATE by 39\% (row~6) in our NumPy implementation and by 46\% with GTSAM (row~8). Its
 drift is the lowest at every segment length from 200\,m (Fig.~\ref{fig:devkit}), and the trajectory stays on the left loop where
 the VO alone drifts (Appendix Fig.~\ref{fig:zoom}). Inside a window it does not make poses more accurate: over 496 windows the
 newest keyframe improved in only 47\% of them, while reprojection error fell from 0.51 to 0.48\,px. The gain is
 long-term: refined landmarks feed back into tracking. BA raises 1-frame RPE because each keyframe correction
-appears as a small step in the causal output. \textbf{Loop closure} removes most of the remaining drift: 32
+appears as a small step in the causal output. 
+
+\textbf{Loop closure} removes most of the remaining drift: 32
 detected loops cut ATE to 1.79\,m ($-83\%$ from row~7). With DINOv2 descriptors the result is 1.86\,m with
 37 loops (Fig.~\ref{fig:final}).
 
@@ -357,10 +379,10 @@ ALIKED+LightGlue find about twice ORB's PnP inliers (493 and 502 vs.\ 252) and l
 and worse than SIFT's (1.41\%). With depth and pose estimation fixed, more and better matches do not translate into
 less drift. MASt3R matches on a 512$\times$160 rescaled image, so its matches are only about $\pm$1.2\,px accurate
 at KITTI resolution, and it drifts most (2.22\%) despite never losing track. The learned front ends cost 4--5$\times$
-ORB's time per frame (204--249 vs.\ 49\,ms). The same pattern holds with the hybrid learned front end in the
+ORB's time per frame (204--249 vs.\ 49\,ms). The same pattern holds with the hybrid learned frontend in the
 final system: ATE 14.05\,m vs.\ 10.30\,m for the classical one, unchanged by confidence weighting (14.08\,m)
 because LightGlue is confident on nearly every match. With BA and loop closure the hybrid reaches the lowest ATE
-overall, 1.73\,m. Back-end corrections dominate the front-end choice on clean data.
+overall, 1.73\,m. Backend corrections dominate the frontend choice on clean data.
 
 \begin{figure*}[t]
 \centering
@@ -376,29 +398,29 @@ same median frame-to-frame translation error (1.3\,cm). In the dark, the classic
 fails on 2\% of frames, while the hybrid keeps 186 and never fails. Under motion blur it is 178 vs.\ 210 tracks
 and 1.7 vs.\ 1.4\,cm error. With fast motion (every fourth frame) the classical front end fails on 5\% of frames
 and the hybrid on none. Under sensor noise the hybrid keeps fewer tracks (152 vs.\ 301) at equal error. The
-learned front end therefore pays off where appearance degrades, not on clean, well-lit images.
-
-\subsection{Monocular depth priors and dynamic objects}\label{sec:priors}
+learned front end therefore pays off where appearance degrades, not on clean, well lighted images.
 
 \begin{table}[t]
-\centering\footnotesize\setlength{\tabcolsep}{3pt}
-\caption{Depth priors and dynamic handling: ATE on KITTI~00 and 07 [m] and EuRoC MH\_01 [cm]. Sparse pipeline
-with window BA unless marked dense.}\label{tab:priors}
-\begin{tabular}{lrrr}
-\toprule
-Configuration & K00 & K07 & EuRoC\\
-\midrule
-Sparse + window BA & \textbf{6.33} & 2.53 & \textbf{5.1}\\
-\;+ gated mono depth priors & 7.51 & -- & 6.5\\
-\;+ geometric dynamic gate & 6.76 & \textbf{2.52} & --\\
-\;+ semantic mask & 6.26 & 2.69 & --\\
-\;+ gate + mask & 6.25 & 2.60 & --\\
-Dense ORB & 8.97 & 4.60 & 13.7\\
-\;+ semantic mask & 22.16 & 5.99 & --\\
-Monocular metric VO (DA-V2) & 116.5 & -- & 216.6\\
-\bottomrule
-\end{tabular}
+  \centering\footnotesize\setlength{\tabcolsep}{3pt}
+  \caption{Depth priors and dynamic handling: ATE on KITTI~00 and 07 [m] and EuRoC MH\_01 [cm]. Sparse pipeline
+  with window BA unless marked dense.}\label{tab:priors}
+  \begin{tabular}{lrrr}
+  \toprule
+  Configuration & K00 & K07 & EuRoC\\
+  \midrule
+  Sparse + window BA & \textbf{6.33} & 2.53 & \textbf{5.1}\\
+  \;+ gated mono depth priors & 7.51 & -- & 6.5\\
+  \;+ geometric dynamic gate & 6.76 & \textbf{2.52} & --\\
+  \;+ semantic mask & 6.26 & 2.69 & --\\
+  \;+ gate + mask & 6.25 & 2.60 & --\\
+  Dense ORB & 8.97 & 4.60 & 13.7\\
+  \;+ semantic mask & 22.16 & 5.99 & --\\
+  Monocular metric VO (DA-V2) & 116.5 & -- & 216.6\\
+  \bottomrule
+  \end{tabular}
 \end{table}
+
+\subsection{Monocular depth priors and dynamic objects}\label{sec:priors}
 
 \textbf{Monocular depth.} Depth Anything~V2's metric scale relative to stereo is biased on KITTI (median ratio
 0.82 per keyframe, 5--95\% range 0.72--0.93) and unstable on EuRoC (0.67--1.66; Appendix
@@ -408,7 +430,9 @@ leaves 94\,m of error on KITTI. Gated priors beat the no-BA baseline (7.51 vs.\ 
 correlated error. Figure~\ref{fig:priorgate} shows the mechanism: the priors that pass the gate are exactly the
 distant landmarks where the aligned network depth flattens out (beyond about 40\,m), so they pull far points
 towards a biased depth. An ungated first version, with priors from every keyframe and no trust region, reached
-15.9\,m, which shows that RoMeO-style gating is necessary. \textbf{Dynamic objects.} Masking vehicles hurts the
+15.9\,m, which shows that RoMeO style gating is necessary. 
+
+\textbf{Dynamic objects.} Masking vehicles hurts the
 dense pipeline (KITTI~00 ATE 8.97$\to$22.16\,m), because most KITTI vehicles are parked, close, textured and
 static, and they supply about 150 good matches per frame. Figure~\ref{fig:dynex} shows the same effect in the
 sparse pipeline: the mask covers the genuinely moving truck and cyclist, but also parked cars and, through false
@@ -446,10 +470,9 @@ with the learned front end's per-frame error lower and its length ratio closer t
 end loses its heading ($42.5^\circ$ vs.\ $0.3^\circ$). Tracking is lost on 2.7--9.3\% of wheelchair frames versus
 none on KITTI. These indoor runs contain low-texture walls and frames where the robot turns in place. The 9.8\%
 drift on run\_01 is measured against wheel odometry, which itself slips during turns, so it bounds the VO error
-from above rather than measuring it. Without the online self-calibration of Sec.~\ref{sec:calib}, nothing tracks
-after the mount rotates, since the rows are 20--50\,px apart.
+from above rather than measuring it..
 
-\FloatBarrier
+% \FloatBarrier
 \section{Conclusion}\label{sec:conclusion}
 A rigid-rig, covariance-weighted stereo VO built from first principles reaches 1.18\% devkit drift on KITTI~00
 without loop closure, and 1.8\,m ATE over 3.7\,km with it. The gains come from the back end: landmark fusion
@@ -457,23 +480,33 @@ removes a systematic per-frame bias, the rig LM beats OpenCV's refinement on eve
 BA and loop closure remove most of the remaining drift. Learned and dense front ends add matches but not accuracy on
 clean images. Their value is robustness under darkness, blur and fast motion, at 2--5$\times$ the runtime.
 Monocular depth priors and dynamic-object masking do not help a wide-baseline rig on these data. Masking is harmful
-when the masked objects are static. The classical system runs live on our wheelchair, with online self-calibration
-compensating a mount that moves between sessions.
+when the masked objects are static. The classical system runs live on our wheelchair.
 
 \section{Limitations and future work}\label{sec:limitations}
-\emph{This section contains discussion only.} \textbf{Evaluation scope.} Results cover one KITTI sequence in
-depth, one EuRoC sequence and three short indoor wheelchair runs. Single deterministic runs per configuration do
+\textbf{Evaluation scope.} Results cover one KITTI sequence in depth, one EuRoC sequence and three short indoor wheelchair runs. Single deterministic runs per configuration do
 not give confidence intervals, and runtime was measured on a shared machine. KITTI 00--10, all EuRoC sequences and
-repeated runs would strengthen every comparison. \textbf{References on the wheelchair.} Wheel odometry slips in
+repeated runs would strengthen every comparison. 
+
+\textbf{References on the wheelchair.} Wheel odometry slips in
 turns and the cameras are not hardware-synchronised. A motion-capture or lidar-based reference with
-hardware-triggered cameras would allow true accuracy rather than agreement measurements. \textbf{Loop closure} is
+hardware-triggered cameras would allow true accuracy rather than agreement measurements. 
+
+\textbf{Loop closure} is
 evaluated only on KITTI~00, which revisits places often; its false-positive behaviour on repetitive indoor scenes is
-untested. \textbf{Dynamic scenes.} KITTI~07 is not dynamic enough to show a benefit from dynamic handling.
+untested. 
+
+\textbf{Dynamic scenes.} KITTI~07 is not dynamic enough to show a benefit from dynamic handling.
 Sequences with dense traffic or crowds, or synthetic data with moving objects and ground truth (Virtual
-KITTI~2~\cite{vkitti2}), are needed. \textbf{Priors} should be re-evaluated where stereo is weak: a short baseline,
-distant or textureless scenes. \textbf{Runtime.} The learned front end and the window BA are not real time on
+KITTI~2~\cite{vkitti2}), are needed. 
+
+\textbf{Priors} should be re-evaluated where stereo is weak: a short baseline,
+distant or textureless scenes. 
+
+\textbf{Runtime.} The learned front end and the window BA are not real time on
 the laptop. Batched inference, TensorRT and a compiled solver are the natural next steps, together with deployment
-on the Jetson. \textbf{Planned ablation.} The proposal's comparison of per-camera, loosely averaged and rigidly
+on the Jetson. 
+
+\textbf{Planned ablation.} The proposal's comparison of per-camera, loosely averaged and rigidly
 coupled back ends remains to be run in full.
 
 \begingroup\footnotesize
